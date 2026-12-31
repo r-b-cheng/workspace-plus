@@ -46,6 +46,26 @@ pub fn enable_menu_search(window: WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+fn hidden_main_window(app: &AppHandle) -> tauri::Result<Option<WebviewWindow>> {
+    let Some(main) = app.get_webview_window("main") else {
+        return Ok(None);
+    };
+    if main.is_visible()? || main.is_minimized()? {
+        return Ok(None);
+    }
+    Ok(Some(main))
+}
+
+// A window explicitly ordered out of AppKit's window list needs to be shown
+// again when the user reopens the app from the Dock.
+pub fn reopen(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(main) = hidden_main_window(app)? {
+        main.show()?;
+        main.set_focus()?;
+    }
+    Ok(())
+}
+
 fn open_search(app: &AppHandle, rect: Rect) -> tauri::Result<()> {
     // On macOS Tao reports the cursor in primary-display pixels, but looks up
     // monitors in desktop points. Per-display pixel bounds can overlap.
@@ -57,6 +77,13 @@ fn open_search(app: &AppHandle, rect: Rect) -> tauri::Result<()> {
         }
         _ => None,
     };
+
+    // Cmd-H hides the app, but AppKit restores its windows when Tao activates
+    // it for search focus. Order out the hidden Hub before creating or showing
+    // search so it stays hidden until the user explicitly reopens it.
+    if let Some(main) = hidden_main_window(app)? {
+        main.hide()?;
+    }
 
     let window = match app.get_webview_window(SEARCH) {
         Some(window) => window,

@@ -74,6 +74,21 @@ describe('macOS menu search', () => {
     expect(cleanup).toHaveBeenCalledOnce();
   });
 
+  it('dismisses search without requesting the main window on first open or reopen', async () => {
+    const user = userEvent.setup();
+    render(<MenuSearch />);
+    await screen.findByRole('option', { name: /Design.*打开白板/ });
+    await user.keyboard('Design{Escape}');
+    expect(hide).toHaveBeenCalledOnce();
+
+    fireEvent.focus(window);
+    await screen.findByRole('option', { name: /Research/ });
+    expect(screen.getByRole('combobox')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(hide).toHaveBeenCalledTimes(2);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
   it('focuses the input, navigates by arrows and sends the selected workspace to the shell', async () => {
     const user = userEvent.setup();
     render(<MenuSearch />);

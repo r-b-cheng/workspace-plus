@@ -75,6 +75,14 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             menu_search::show_main_workspace,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run Workspace Hub");
+        .build(tauri::generate_context!())
+        .expect("failed to build Workspace Hub")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if matches!(_event, tauri::RunEvent::Reopen { .. }) {
+                if let Err(error) = menu_search::reopen(_app) {
+                    tracing::warn!(%error, "could not reopen Workspace Hub");
+                }
+            }
+        });
 }
