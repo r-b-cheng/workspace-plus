@@ -29,11 +29,12 @@ export function EmbedPreviewHost({ active, pending = false, onExit }: EmbedPrevi
     }
 
     let timer = 0;
-    const seqAtStart = currentEmbedPreviewSeq();
     const observer = new ResizeObserver(() => {
+      // The host stays mounted across switches, including A → B → A.
+      const seqAtResize = currentEmbedPreviewSeq();
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        if (currentEmbedPreviewSeq() !== seqAtStart) {
+        if (currentEmbedPreviewSeq() !== seqAtResize) {
           return;
         }
         const state = useWorkspaceAppStore.getState();
