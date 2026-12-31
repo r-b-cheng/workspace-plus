@@ -26,7 +26,7 @@ import {
   sceneHasContent,
 } from '@/features/canvas/scene';
 import { assertImageSize, blobToBase64, isImageFile } from '@/features/canvas/file';
-import { arrangeResources, missingResources, resourceAppId, resourceGrid, separateOverlappingResources } from '../resource-layout';
+import { arrangeResources, clearDetachedTidyUndo, missingResources, resourceAppId, resourceGrid, separateOverlappingResources } from '../resource-layout';
 import type { Point } from '../scene-transform';
 import { userMessageForError } from '@/lib/errors';
 import type {
@@ -279,12 +279,13 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
 
   layoutResources(workspaceId, appIds, width, action) {
     const state = get();
-    if (!canMutateCanvas(state) || state.workspaceId !== workspaceId || !appIds.length) return false;
+    if (!canMutateCanvas(state) || state.workspaceId !== workspaceId || (!appIds.length && action !== 'attach')) return false;
     const grid = resourceGrid(appIds, width, state.nodes, state.scene);
     let nodes: CanvasNode[];
     if (action === 'attach') {
-      const added = missingResources(workspaceId, state.nodes, grid, state.scene);
-      nodes = separateOverlappingResources([...state.nodes, ...added], grid);
+      const retained = clearDetachedTidyUndo(state.nodes, grid);
+      const added = missingResources(workspaceId, retained, grid, state.scene);
+      nodes = separateOverlappingResources([...retained, ...added], grid);
       if (!added.length && nodes.every((node, index) => node === state.nodes[index])) return false;
     } else {
       nodes = arrangeResources(state.nodes, grid, action === 'undo');

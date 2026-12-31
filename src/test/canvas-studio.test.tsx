@@ -114,6 +114,17 @@ describe('资源卡片布局', () => {
     expect(store().layoutResources('ws-1', ['a', 'b'], 320, 'undo')).toBe(false);
   });
 
+  it('未关联资源独占旧撤销记录时先消费旧记录，再重新关联也无法撤销', () => {
+    store().layoutResources('ws-1', ['a', 'b'], 320, 'attach');
+    moveFirstCard();
+    expect(store().layoutResources('ws-1', ['a', 'b'], 320, 'tidy')).toBe(true);
+    expect(store().layoutResources('ws-1', ['b'], 320, 'attach')).toBe(true);
+    expect(store().nodes.filter((node) => resourceAppId(node) === 'a').every((node) => !resourceBinding(node)?.beforeTidy)).toBe(true);
+    store().layoutResources('ws-1', ['b'], 320, 'undo');
+    store().layoutResources('ws-1', ['a', 'b'], 320, 'attach');
+    expect(store().layoutResources('ws-1', ['a', 'b'], 320, 'undo')).toBe(false);
+  });
+
   it('读取失败时无法由资源列表或快捷键触发写入', async () => {
     vi.mocked(canvasApi.getCanvas).mockRejectedValueOnce(new Error('读取失败'));
     await store().loadCanvas('ws-1');

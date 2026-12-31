@@ -109,6 +109,15 @@ export function missingResources(workspaceId: string, nodes: CanvasNode[], grid:
   return added;
 }
 
+export function clearDetachedTidyUndo(nodes: CanvasNode[], grid: ResourceGrid): CanvasNode[] {
+  return nodes.map((node) => {
+    const binding = resourceBinding(node);
+    if (!binding?.beforeTidy || grid.has(binding.workspaceAppId)) return node;
+    const { beforeTidy: _beforeTidy, ...metadata } = binding;
+    return { ...node, metadataJson: JSON.stringify(metadata), updatedAt: new Date().toISOString() };
+  });
+}
+
 export function separateOverlappingResources(nodes: CanvasNode[], grid: ResourceGrid): CanvasNode[] {
   const visible = [...grid.keys()].map((id) => nodes.find((node) => resourceAppId(node) === id)).filter((node): node is CanvasNode => Boolean(node));
   const placed: CanvasNode[] = [];
