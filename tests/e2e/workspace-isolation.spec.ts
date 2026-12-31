@@ -35,14 +35,37 @@ test('切换任务分别恢复资源、白板和画布视角', async ({ page }) 
   await page.mouse.down();
   await page.mouse.move(box.x + 148, box.y + 377, { steps: 4 });
   await page.mouse.up();
-  const drawing = layer.locator('[data-testid^="canvas-drawing-element-"]').first();
-  await expect(drawing).toBeAttached();
-  const path = await drawing.getAttribute('d');
+  const drawings = layer.locator('[data-testid^="canvas-drawing-element-"]');
+  const penPath = drawings.locator('path');
+  await expect(penPath).toBeAttached();
+  const path = await penPath.getAttribute('d');
   expect(path).toBeTruthy();
+
+  await page.getByTestId('canvas-tool-text').click();
+  await layer.click({ position: { x: 180, y: 420 } });
+  const editor = page.getByTestId('canvas-drawing-text-input');
+  await editor.fill('Hello 手写');
+  await expect(editor).toHaveCSS('font-family', /Shantell Sans/);
+  // fonts.check() also succeeds for a missing face when fallback is available.
+  expect(await page.evaluate(async () => {
+    await document.fonts.ready;
+    return Array.from(document.fonts).some(face => face.family.includes('Shantell Sans') && face.status === 'loaded');
+  })).toBe(true);
+  await editor.press('Escape');
+  const label = drawings.locator('text');
+  await expect(label).toHaveText('Hello 手写');
+  await expect(label).toHaveCSS('font-family', /Shantell Sans/);
+  await layer.getByLabel('Hello 手写').click();
+  const family = page.getByLabel('字体', { exact: true });
+  await family.selectOption('mono');
+  await expect(label).toHaveCSS('font-family', /monospace/);
+  await family.selectOption('hand');
+  await expect(label).toHaveCSS('font-family', /Shantell Sans/);
+  await waitForSaveState(page, 'saved');
 
   await createWorkspace(page, '工作区 B');
   await expect(zoom).toHaveText('100%');
-  await expect(drawing).not.toBeAttached();
+  await expect(drawings).toHaveCount(0);
   await expect(page.getByTestId('canvas-resource-card')).toHaveCount(0);
   await expect(markdownNodes(page)).toHaveCount(0);
 
@@ -60,7 +83,11 @@ test('切换任务分别恢复资源、白板和画布视角', async ({ page }) 
   await expect(page.getByTestId('current-workspace-title')).toHaveText('工作区 A');
   await expect(zoom).toHaveText('120%');
   expect(await viewport.evaluate((view) => view.style.transform)).toBe(position);
-  await expect(drawing).toHaveAttribute('d', path!);
+  await expect(penPath).toHaveAttribute('d', path!);
+  await expect(label).toHaveText('Hello 手写');
+  await expect(label).toHaveCSS('font-family', /Shantell Sans/);
+  await layer.getByLabel('Hello 手写').click();
+  await expect(family).toHaveValue('hand');
   await expect(page.getByTestId('canvas-resource-card')).toHaveCount(1);
   await expect(page.getByTestId('canvas-resource-card')).toContainText('Chrome');
   await expect(markdownNodes(page)).toHaveCount(1);
