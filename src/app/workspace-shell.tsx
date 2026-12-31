@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AddAppDialog } from '@/features/apps/components/add-app-dialog';
 import { Button } from '@/components/ui/button';
@@ -93,6 +93,7 @@ export function WorkspaceShell() {
   const clearCanvas = useCanvasStore((state) => state.clearCanvas);
   const retrySave = useCanvasStore((state) => state.retrySave);
 
+  const windowClosedReturnFocusRef = useRef<HTMLElement | null>(null);
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -329,7 +330,19 @@ export function WorkspaceShell() {
           if (!open) clearAppError();
         }}
       >
-        <DialogContent data-testid="window-closed-dialog" className="sm:max-w-md">
+        <DialogContent
+          data-testid="window-closed-dialog"
+          className="sm:max-w-md"
+          onOpenAutoFocus={() => {
+            windowClosedReturnFocusRef.current = document.activeElement instanceof HTMLElement
+              ? document.activeElement : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            windowClosedReturnFocusRef.current?.focus();
+            windowClosedReturnFocusRef.current = null;
+          }}
+        >
           <DialogHeader>
             <DialogTitle>窗口已关闭</DialogTitle>
             <DialogDescription>

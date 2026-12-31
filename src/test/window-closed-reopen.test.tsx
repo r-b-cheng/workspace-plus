@@ -107,6 +107,7 @@ describe('窗口关闭提示与重开', () => {
     ]);
     await user.click(screen.getByRole('button', { name: '知道了' }));
     expect(screen.queryByTestId('window-closed-dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('workspace-app-activate-button')).toHaveFocus();
     expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).toBeInTheDocument();
     expect(vi.mocked(appApi.listWorkspaceApps).mock.calls.length).toBe(listCallsAfterLoad);
   });
