@@ -6,6 +6,7 @@ import { AppApiError } from '@/features/api/tauri-client';
 import { queryEmbedHostBounds, waitForEmbedHostBounds } from '@/features/windows/embed-host';
 import { canFocusWorkspaceApp, statusFromErrorCode } from '@/features/windows/window-status';
 import { ERROR_CODES, userMessageForError } from '@/lib/errors';
+import { isMacOS } from '@/lib/platform';
 import type {
   CommandError,
   EmbedWorkspaceAppResult,
@@ -120,6 +121,8 @@ export const initialWorkspaceAppStoreData: WorkspaceAppStoreData = {
 };
 
 let workspaceAppsRequestSeq = 0;
+let installedAppsRequestSeq = 0;
+let initialMacScan: Promise<InstalledApp[]> | undefined;
 let embedPreviewSeq = 0;
 
 export function currentEmbedPreviewSeq(): number {
@@ -207,11 +210,29 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
   },
 
   async loadInstalledApps(workspaceId) {
+    const seq = ++installedAppsRequestSeq;
     set({ installedAppsLoading: true, appError: null });
     try {
-      const installedApps = await appApi.listInstalledApps({ workspaceId });
-      set({ installedApps, installedAppsLoading: false });
+      let installedApps = await appApi.listInstalledApps({ workspaceId });
+      if (seq !== installedAppsRequestSeq) {
+        return;
+      }
+      if (isMacOS() && !installedApps.some((app) => app.source === 'commonPath')) {
+        set({ installedApps });
+        initialMacScan ??= appApi.refreshInstalledApps().finally(() => {
+          initialMacScan = undefined;
+        });
+        await initialMacScan;
+        // The scan returns the global catalog without workspace membership.
+        installedApps = await appApi.listInstalledApps({ workspaceId });
+      }
+      if (seq === installedAppsRequestSeq) {
+        set({ installedApps, installedAppsLoading: false });
+      }
     } catch (error) {
+      if (seq !== installedAppsRequestSeq) {
+        return;
+      }
       set({
         installedAppsLoading: false,
         appError: toCommandError(error),
@@ -787,6 +808,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
 
   reset() {
     workspaceAppsRequestSeq += 1;
+    installedAppsRequestSeq += 1;
     embedPreviewSeq += 1;
     set({ ...initialWorkspaceAppStoreData });
   },
