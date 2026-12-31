@@ -15,7 +15,7 @@ use crate::storage::now_utc;
 
 pub const MACOS_WINDOW_ID_PREFIX: &str = "macwin:";
 pub const ACCESSIBILITY_DENIED_MESSAGE: &str =
-    "未获得辅助功能权限，无法把窗口置前。请打开「系统设置 → 隐私与安全性 → 辅助功能」，勾选 Workspace Hub 后重试。";
+    "未获得辅助功能权限，无法把窗口置前。请打开「系统设置 → 隐私与安全性 → 辅助功能」，勾选 Workspace Plus 后重试。";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MacosWindowKey {

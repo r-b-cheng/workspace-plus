@@ -81,12 +81,12 @@ pub fn run() {
             menu_search::show_main_workspace,
         ])
         .build(tauri::generate_context!())
-        .expect("failed to build Workspace Hub")
+        .expect("failed to build Workspace Plus")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
             if matches!(_event, tauri::RunEvent::Reopen { .. }) {
                 if let Err(error) = menu_search::reopen(_app) {
-                    tracing::warn!(%error, "could not reopen Workspace Hub");
+                    tracing::warn!(%error, "could not reopen Workspace Plus");
                 }
             }
         });

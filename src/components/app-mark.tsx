@@ -11,7 +11,7 @@ export function AppMark({ className, decorative = false }: AppMarkProps) {
       className={cn('app-mark inline-block size-[34px] shrink-0', className)}
       role={decorative ? undefined : 'img'}
       aria-hidden={decorative || undefined}
-      aria-label={decorative ? undefined : 'Workspace Hub'}
+      aria-label={decorative ? undefined : 'Workspace Plus'}
     />
   );
 }
