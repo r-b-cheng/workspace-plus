@@ -47,6 +47,17 @@ pub fn enable_menu_search(window: WebviewWindow) -> tauri::Result<()> {
 }
 
 fn open_search(app: &AppHandle, rect: Rect) -> tauri::Result<()> {
+    // On macOS Tao reports the cursor in primary-display pixels, but looks up
+    // monitors in desktop points. Per-display pixel bounds can overlap.
+    // Capture the click location before creating the webview.
+    let monitor = match (app.cursor_position(), app.primary_monitor()?) {
+        (Ok(cursor), Some(primary)) => {
+            let point = cursor.to_logical::<f64>(primary.scale_factor());
+            app.monitor_from_point(point.x, point.y)?
+        }
+        _ => None,
+    };
+
     let window = match app.get_webview_window(SEARCH) {
         Some(window) => window,
         None => {
@@ -70,13 +81,7 @@ fn open_search(app: &AppHandle, rect: Rect) -> tauri::Result<()> {
         }
     };
 
-    // Tray coordinates are physical pixels. Position in points on the clicked display.
-    let icon = rect.position.to_physical::<i32>(1.0);
-    let monitor = app.available_monitors()?.into_iter().find(|display| {
-        let origin = display.position();
-        (origin.x..origin.x + display.size().width as i32).contains(&icon.x)
-            && (origin.y..origin.y + display.size().height as i32).contains(&icon.y)
-    });
+    // The tray rectangle uses the clicked display's own scale.
     if let Some(display) = monitor {
         let scale = display.scale_factor();
         let position = rect.position.to_logical::<f64>(scale);
