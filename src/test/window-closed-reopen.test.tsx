@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -96,6 +96,15 @@ describe('窗口关闭提示与重开', () => {
     expect(screen.getByTestId('window-closed-hint')).toHaveTextContent(WINDOW_CLOSED_HINT);
     expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).toBeInTheDocument();
     expect(screen.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'closed');
+    act(() => {
+      useCanvasStore.getState().upsertSceneElements([{ id: 'drawing-1', type: 'text', x: 4, y: 4, text: '保留' }]);
+      useCanvasStore.getState().setSelectedElementIds(['drawing-1']);
+    });
+    fireEvent.keyDown(screen.getByTestId('window-closed-dialog'), { key: 'Delete' });
+    fireEvent.keyDown(screen.getByTestId('window-closed-dialog'), { key: 'ArrowRight' });
+    expect(useCanvasStore.getState().scene.elements).toEqual([
+      expect.objectContaining({ id: 'drawing-1', x: 4, y: 4 }),
+    ]);
     await user.click(screen.getByRole('button', { name: '知道了' }));
     expect(screen.queryByTestId('window-closed-dialog')).not.toBeInTheDocument();
     expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).toBeInTheDocument();

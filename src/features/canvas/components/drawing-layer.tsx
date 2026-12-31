@@ -300,6 +300,9 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest('[role="dialog"]')) {
+        return;
+      }
       if (event.key === 'Escape') {
         clearTransform();
         cancelDraft();
