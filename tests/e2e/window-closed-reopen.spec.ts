@@ -20,8 +20,8 @@ test('mock focus 返回 WindowClosed 时出现关闭提示和重开按钮', asyn
   await page.getByTestId('canvas-resource-card').getByRole('button', { name: /切换窗口/ }).click();
 
   await expect(page.getByTestId('window-closed-banner')).toBeVisible();
-  await expect(page.getByTestId('window-closed-banner')).toContainText('窗口已关闭');
-  await expect(page.getByTestId('canvas-resource-card').getByText('窗口已关闭', { exact: false })).toBeVisible();
+  await expect(page.getByTestId('window-closed-banner')).toContainText('当前任务没有可用窗口');
+  await expect(page.getByTestId('canvas-resource-card').getByText('当前任务没有可用窗口', { exact: false })).toBeVisible();
   await expect(page.getByTestId('canvas-resource-card')).toHaveAttribute('data-app-status', 'closed');
   await expect(page.getByTestId('canvas-resource-card').getByRole('button', { name: /重新打开/ })).toBeVisible();
 
