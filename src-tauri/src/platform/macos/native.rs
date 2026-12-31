@@ -429,7 +429,7 @@ fn ax_success(code: i32) -> Result<(), PlatformError> {
 
 fn ax_raise_success(code: i32) -> Result<(), PlatformError> {
     match code {
-        K_AX_ERROR_SUCCESS | -25205 => Ok(()),
+        K_AX_ERROR_SUCCESS | -25205 | -25206 => Ok(()),
         _ => ax_success(code),
     }
 }
@@ -584,6 +584,7 @@ mod tests {
     fn unsupported_raise_action_keeps_successful_app_activation() {
         assert!(ax_raise_success(0).is_ok());
         assert!(ax_raise_success(-25205).is_ok());
+        assert!(ax_raise_success(-25206).is_ok());
         assert_eq!(ax_raise_success(-25211).unwrap_err().code.as_str(), "FocusDenied");
         assert_eq!(ax_raise_success(-25200).unwrap_err().code.as_str(), "FocusDenied");
     }
