@@ -107,6 +107,18 @@ describe('资源卡片布局', () => {
     expect(positions().a).not.toEqual(positions().b);
   });
 
+  it('重新关联旧卡片时只移动被新位置遮挡的旧卡片', () => {
+    store().layoutResources('ws-1', ['a', 'b'], 774, 'attach');
+    const a = store().nodes.find((node) => resourceAppId(node) === 'a')!;
+    const b = store().nodes.find((node) => resourceAppId(node) === 'b')!;
+    store().layoutResources('ws-1', ['b'], 774, 'attach');
+    useCanvasStore.setState({ nodes: store().nodes.map((node) => node.id === b.id ? { ...node, x: a.x, y: a.y } : node) });
+    expect(store().layoutResources('ws-1', ['b', 'a'], 774, 'attach')).toBe(true);
+    const restored = store().nodes.find((node) => node.id === a.id)!;
+    expect(restored.y).toBeGreaterThan(a.y);
+    expect(store().nodes.find((node) => node.id === b.id)).toMatchObject({ x: a.x, y: a.y });
+  });
+
   it('重新打开画布时保留已有卡片手动重叠的位置', () => {
     store().layoutResources('ws-1', ['a', 'b'], 320, 'attach');
     const a = store().nodes.find((node) => resourceAppId(node) === 'a')!;

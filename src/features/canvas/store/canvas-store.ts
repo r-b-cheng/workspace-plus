@@ -26,7 +26,7 @@ import {
   sceneHasContent,
 } from '@/features/canvas/scene';
 import { assertImageSize, blobToBase64, isImageFile } from '@/features/canvas/file';
-import { arrangeResources, clearDetachedTidyUndo, missingResources, resourceAppId, resourceGrid } from '../resource-layout';
+import { arrangeResources, clearDetachedTidyUndo, missingResources, resourceAppId, resourceGrid, restoreDetachedResources } from '../resource-layout';
 import type { Point } from '../scene-transform';
 import { userMessageForError } from '@/lib/errors';
 import type {
@@ -283,7 +283,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     const grid = resourceGrid(appIds, width, state.nodes, state.scene);
     let nodes: CanvasNode[];
     if (action === 'attach') {
-      const retained = clearDetachedTidyUndo(state.nodes, grid);
+      const retained = restoreDetachedResources(clearDetachedTidyUndo(state.nodes, grid), grid, state.scene);
       const added = missingResources(workspaceId, retained, grid, state.scene);
       nodes = [...retained, ...added];
       if (!added.length && nodes.every((node, index) => node === state.nodes[index])) return false;

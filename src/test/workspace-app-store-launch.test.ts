@@ -31,6 +31,34 @@ describe('addAndLaunchApp 不串工作区', () => {
     vi.mocked(appApi.releaseEmbeddedWindow).mockReset();
   });
 
+  it('资源列表重载失败后即使错误提示被清除也不复用旧的完整列表', async () => {
+    const existing = mockWorkspaceApp({ workspaceId: 'ws-b' });
+    vi.mocked(appApi.listWorkspaceApps).mockResolvedValueOnce([existing]).mockRejectedValueOnce(new Error('database unavailable'));
+    await useWorkspaceAppStore.getState().loadWorkspaceApps('ws-b');
+    expect(useWorkspaceAppStore.getState().workspaceAppsByWorkspaceId['ws-b']).toHaveLength(1);
+    await useWorkspaceAppStore.getState().loadWorkspaceApps('ws-b');
+    useWorkspaceAppStore.setState({ appError: null });
+    expect(useWorkspaceAppStore.getState().workspaceAppsByWorkspaceId).not.toHaveProperty('ws-b');
+  });
+
+  it('启动先于返回工作区列表完成时不丢弃完整列表', async () => {
+    const first = mockWorkspaceApp({ id: 'wa-first', workspaceId: 'ws-b', installedAppId: 'app-chrome' });
+    const second = mockWorkspaceApp({ id: 'wa-second', workspaceId: 'ws-b', installedAppId: 'app-code' });
+    let finishList!: (apps: typeof first[]) => void;
+    let finishLaunch!: (app: typeof first) => void;
+    vi.mocked(appApi.listWorkspaceApps).mockReturnValue(new Promise((resolve) => { finishList = resolve; }));
+    vi.mocked(appApi.launchWorkspaceApp).mockReturnValue(new Promise((resolve) => { finishLaunch = resolve; }));
+    const launching = useWorkspaceAppStore.getState().addAndLaunchApp('ws-b', 'app-chrome');
+    const loading = useWorkspaceAppStore.getState().loadWorkspaceApps('ws-b');
+    finishLaunch(first);
+    await launching;
+    expect(useWorkspaceAppStore.getState().workspaceAppsLoading).toBe(true);
+    expect(useWorkspaceAppStore.getState().workspaceAppsByWorkspaceId).not.toHaveProperty('ws-b');
+    finishList([second]);
+    await loading;
+    expect(useWorkspaceAppStore.getState().workspaceApps.map((app) => app.id)).toEqual(['wa-second', 'wa-first']);
+  });
+
   it('启动返回前切到另一工作区时，不把 A 的软件画到 B', async () => {
     const launched = mockWorkspaceApp({
       id: 'wa-a',

@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkspaceShell } from '@/app/workspace-shell';
 import { appApi } from '@/features/api/app-api';
+import { windowApi } from '@/features/api/window-api';
 import { canvasApi } from '@/features/api/canvas-api';
 import { workspaceApi } from '@/features/api/workspace-api';
 import { AppApiError } from '@/features/api/tauri-client';
@@ -11,7 +12,7 @@ import { WINDOW_CLOSED_HINT } from '@/features/apps/components/workspace-app-car
 import { useWorkspaceAppStore } from '@/features/apps/store/workspace-app-store';
 import { useCanvasStore } from '@/features/canvas/store/canvas-store';
 import { useWorkspaceStore } from '@/features/workspaces/store/workspace-store';
-import { mockCanvas, mockWorkspace, mockWorkspaceApp } from '@/test/fixtures';
+import { mockCanvas, mockWorkspace, mockWorkspaceApp, mockWorkspaceAppWindow } from '@/test/fixtures';
 
 vi.mock('@/features/api/workspace-api', () => ({
   workspaceApi: {
@@ -21,6 +22,10 @@ vi.mock('@/features/api/workspace-api', () => ({
     deleteWorkspace: vi.fn(),
     setActiveWorkspace: vi.fn(),
   },
+}));
+
+vi.mock('@/features/api/window-api', () => ({
+  windowApi: { focusNativeWindow: vi.fn(), listWorkspaceAppWindows: vi.fn() },
 }));
 
 vi.mock('@/features/api/canvas-api', () => ({
@@ -81,6 +86,41 @@ describe('窗口关闭提示与重开', () => {
     expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).toBeInTheDocument();
     expect(screen.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'closed');
     expect(vi.mocked(appApi.listWorkspaceApps).mock.calls.length).toBe(listCallsAfterLoad);
+  });
+
+  it('选中的窗口失效但仍有其他窗口时提供切换提示', async () => {
+    vi.mocked(windowApi.focusNativeWindow).mockRejectedValue(new AppApiError('WindowClosed', 'gone'));
+    vi.mocked(windowApi.listWorkspaceAppWindows).mockResolvedValue([
+      mockWorkspaceAppWindow({ id: 'nw-other', status: 'running' }),
+    ]);
+    render(<WorkspaceShell />);
+    await screen.findByTestId('current-workspace-title');
+    await act(async () => {
+      await useWorkspaceAppStore.getState().focusNativeWindow('nw-closed', 'wa-1');
+    });
+    expect(screen.getByTestId('window-closed-banner')).toHaveTextContent('所选窗口已关闭，可以切换到其他窗口。');
+  });
+
+  it('启动失败发生在资源成功加载之后，画布仍显示已关联的失败卡片', async () => {
+    vi.mocked(appApi.listWorkspaceApps).mockResolvedValue([]);
+    let rejectLaunch!: (error: Error) => void;
+    vi.mocked(appApi.launchWorkspaceApp).mockReturnValue(new Promise((_resolve, reject) => {
+      rejectLaunch = reject;
+    }));
+    render(<WorkspaceShell />);
+    await screen.findByTestId('current-workspace-title');
+    await waitFor(() => expect(useWorkspaceAppStore.getState().currentWorkspaceId).toBe('ws-1'));
+    let launch!: Promise<unknown>;
+    act(() => { launch = useWorkspaceAppStore.getState().addAndLaunchApp('ws-1', 'app-chrome'); });
+    vi.mocked(appApi.listWorkspaceApps).mockResolvedValue([mockWorkspaceApp({ status: 'launchFailed' })]);
+    await act(async () => useWorkspaceAppStore.getState().loadWorkspaceApps('ws-1'));
+    await act(async () => {
+      rejectLaunch(new AppApiError('LaunchFailed', 'not started'));
+      await launch;
+    });
+    expect(useWorkspaceAppStore.getState().appError).not.toBeNull();
+    expect(await screen.findByTestId('canvas-resource-card')).toHaveAttribute('data-app-status', 'launchFailed');
+    expect(screen.getByRole('button', { name: /重新打开.*Chrome/ })).toBeVisible();
   });
 
   it('重开走 launch 且不会长出第二张卡', async () => {

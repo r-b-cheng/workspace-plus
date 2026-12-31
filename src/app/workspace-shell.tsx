@@ -65,6 +65,7 @@ export function WorkspaceShell() {
     .map((key) => key.slice(`${selectedWorkspaceId}\0`.length));
   const pendingWorkspaceAppIds = useWorkspaceAppStore((state) => state.pendingWorkspaceAppIds);
   const appError = useWorkspaceAppStore((state) => state.appError);
+  const closedWindowWithAlternative = useWorkspaceAppStore((state) => state.closedWindowWithAlternative);
   const loadWorkspaceApps = useWorkspaceAppStore((state) => state.loadWorkspaceApps);
   const clearWorkspaceApps = useWorkspaceAppStore((state) => state.clearWorkspaceApps);
   const openAddAppDialog = useWorkspaceAppStore((state) => state.openAddAppDialog);
@@ -264,7 +265,11 @@ export function WorkspaceShell() {
             className="mx-4 max-h-20 shrink-0 overflow-auto rounded-lg bg-destructive/10 px-3 py-2 text-sm break-words text-destructive"
             data-testid={isWindowClosedError(appError) ? 'window-closed-banner' : 'app-error-banner'}
           >
-            {isWindowClosedError(appError) ? '当前任务没有可用窗口，可以重新打开。' : appError.message}
+            {isWindowClosedError(appError)
+              ? closedWindowWithAlternative
+                ? '所选窗口已关闭，可以切换到其他窗口。'
+                : '当前任务没有可用窗口，可以重新打开。'
+              : appError.message}
           </p>
         )}
 
@@ -291,7 +296,7 @@ export function WorkspaceShell() {
                 workspaceId={selectedWorkspace.id}
                 workspaceName={selectedWorkspace.name}
                 previewActive={workspaceView === 'preview'}
-                resourcesReady={!workspaceAppsLoading && !appError &&
+                resourcesReady={!workspaceAppsLoading &&
                   useWorkspaceAppStore.getState().currentWorkspaceId === selectedWorkspace.id &&
                   Object.hasOwn(useWorkspaceAppStore.getState().workspaceAppsByWorkspaceId, selectedWorkspace.id)}
                 workspaceApps={workspaceApps}

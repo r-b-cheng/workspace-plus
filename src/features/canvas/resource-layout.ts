@@ -8,7 +8,7 @@ const GAP = 16;
 
 // Only notes created as resource bindings belong to the grid. Older app_note
 // nodes (including those with unrelated or malformed metadata) stay editable.
-export function resourceBinding(node: CanvasNode): { workspaceAppId: string; beforeTidy?: Point } | undefined {
+export function resourceBinding(node: CanvasNode): { workspaceAppId: string; beforeTidy?: Point; detached?: boolean } | undefined {
   if (node.nodeType !== 'app_note' || !node.metadataJson) return;
   try {
     const metadata = JSON.parse(node.metadataJson);
@@ -112,9 +112,34 @@ export function missingResources(workspaceId: string, nodes: CanvasNode[], grid:
 export function clearDetachedTidyUndo(nodes: CanvasNode[], grid: ResourceGrid): CanvasNode[] {
   return nodes.map((node) => {
     const binding = resourceBinding(node);
-    if (!binding?.beforeTidy || grid.has(binding.workspaceAppId)) return node;
+    if (!binding || grid.has(binding.workspaceAppId) || (binding.detached && !binding.beforeTidy)) return node;
     const { beforeTidy: _beforeTidy, ...metadata } = binding;
-    return { ...node, metadataJson: JSON.stringify(metadata), updatedAt: new Date().toISOString() };
+    return { ...node, metadataJson: JSON.stringify({ ...metadata, detached: true }), updatedAt: new Date().toISOString() };
+  });
+}
+
+export function restoreDetachedResources(nodes: CanvasNode[], grid: ResourceGrid, scene: CanvasScene): CanvasNode[] {
+  const drawings = scene.elements.map(boundingBox);
+  const placed = [...nodes];
+  return nodes.map((node, index) => {
+    const binding = resourceBinding(node);
+    if (!binding?.detached || !grid.has(binding.workspaceAppId)) return node;
+    const { detached: _detached, ...metadata } = binding;
+    const width = node.width ?? RESOURCE_WIDTH;
+    const height = node.height ?? RESOURCE_HEIGHT;
+    let y = node.y;
+    const occupied = placed.filter((other) => other !== node &&
+      (!resourceAppId(other) || grid.has(resourceAppId(other)!)));
+    while (occupied.some((other) =>
+      other.x < node.x + width && other.x + (other.width ?? DEFAULT_MARKDOWN_WIDTH) > node.x &&
+      other.y < y + height && other.y + (other.height ?? DEFAULT_MARKDOWN_HEIGHT) > y,
+    ) || drawings.some((box) =>
+      box.x < node.x + width && box.x + box.width > node.x &&
+      box.y < y + height && box.y + box.height > y,
+    )) y += height + GAP;
+    const restored = { ...node, y, metadataJson: JSON.stringify(metadata), updatedAt: new Date().toISOString() };
+    placed[index] = restored;
+    return restored;
   });
 }
 
