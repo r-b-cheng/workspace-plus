@@ -495,7 +495,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     }
     if (element.type === 'text') {
       svgRef.current?.focus({ preventScroll: true });
-      textHit.current = { id, caret: textCaretAt(element, flowPoint(event)) };
+      textHit.current = { id, caret: textCaretAt(element, flowPoint(event), event.currentTarget) };
     }
     onSelectElements([id]);
     beginTransform(event, {
@@ -539,7 +539,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     }
     event.preventDefault();
     event.stopPropagation();
-    openTextDraft(element.x, element.y, element, textCaretAt(element, flowPoint(event)));
+    openTextDraft(element.x, element.y, element, textCaretAt(element, flowPoint(event), event.currentTarget));
   };
 
   const previewShape = draft ? elementFromDraft(draft, 'draft-preview') : null;

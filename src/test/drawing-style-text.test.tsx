@@ -128,6 +128,22 @@ describe('绘图文字编辑', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
+  it('从右到左文字按显示顺序命中，包括夹在拉丁文字中的反向片段', () => {
+    mount({ ...label, text: 'אבג\nAאבB' });
+    clickElement('t', 21, 110);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(editor().selectionStart).toBe(3);
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    const group = screen.getByTestId('canvas-drawing-element-t');
+    Object.assign(group.querySelectorAll('tspan')[1], {
+      getNumberOfChars: () => 4,
+      getStartPositionOfChar: (i: number) => ({ x: [20, 80, 60, 80][i] }),
+      getEndPositionOfChar: (i: number) => ({ x: [40, 60, 40, 100][i] }),
+    });
+    fireEvent.doubleClick(group, point(42, 135));
+    expect(editor().selectionStart).toBe('אבג\nAאב'.length);
+  });
+
   it('靠近右下角的编辑框限制在缩放后的可见区域内，保存仍沿用原坐标', () => {
     viewport.zoom = 2;
     mount({ ...label, x: 390, y: 295 });
