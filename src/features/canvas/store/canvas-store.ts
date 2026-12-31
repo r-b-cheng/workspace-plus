@@ -500,17 +500,11 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       return;
     }
     const next = new Map(get().scene.elements.map((element) => [element.id, element]));
-    const resized = new Map<string, CanvasSceneElement>();
     for (const element of incoming) {
-      const previous = next.get(element.id);
-      if (previous?.type === 'rect' && element.type === 'rect' &&
-          (previous.width !== element.width || previous.height !== element.height)) {
-        resized.set(element.id, previous);
-      }
       next.set(element.id, element);
     }
     set({
-      scene: { ...state.scene, elements: resolveArrowBindings([...next.values()], next, resized) },
+      scene: { ...state.scene, elements: resolveArrowBindings([...next.values()], next) },
     });
     markDirty(set);
     get().scheduleSave();

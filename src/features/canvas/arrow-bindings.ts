@@ -8,7 +8,18 @@ function isTarget(element: CanvasSceneElement | undefined): element is Target {
 }
 
 function anchor(target: Target, binding: CanvasArrowBinding) {
-  return { x: target.x + target.width * binding.x, y: target.y + target.height * binding.y };
+  const dx = target.width * binding.x;
+  const dy = target.height * binding.y;
+  // Only project the displayed endpoint. Reusing it as the next resize's
+  // binding would gradually drag a straight-edge anchor into the corner.
+  const arc = target.type === 'rect' && corner(target, dx, dy);
+  if (arc && arc.length > arc.radius) {
+    return {
+      x: target.x + arc.cx + arc.radius * arc.ux,
+      y: target.y + arc.cy + arc.radius * arc.uy,
+    };
+  }
+  return { x: target.x + dx, y: target.y + dy };
 }
 
 export function rectangleRadius(width: number, height: number) {
@@ -24,32 +35,22 @@ function corner(target: Target, dx: number, dy: number) {
   if (Math.min(dx, width - dx) >= radius || Math.min(dy, height - dy) >= radius) return;
   const length = Math.hypot(dx - cx, dy - cy);
   if (!length) return;
-  return { radius, length, ux: (dx - cx) / length, uy: (dy - cy) / length };
-}
-
-function onArc({ id, width, height }: Target, { ux, uy }: { ux: number; uy: number }): CanvasArrowBinding {
-  const r = rectangleRadius(width, height);
-  return {
-    elementId: id,
-    x: ((ux < 0 ? r : width - r) + r * ux) / width,
-    y: ((uy < 0 ? r : height - r) + r * uy) / height,
-  };
-}
-
-function adjustCorner(target: Target, binding: CanvasArrowBinding, previous?: CanvasSceneElement) {
-  // Preserve the angle on resize and pull old square corners onto the new outline.
-  if (previous?.type === 'rect') {
-    const old = corner(previous, binding.x * previous.width, binding.y * previous.height);
-    if (old && old.length >= old.radius - 1e-7) return onArc(target, old);
-  }
-  const arc = corner(target, binding.x * target.width, binding.y * target.height);
-  return arc && arc.length > arc.radius + 1e-7 ? onArc(target, arc) : binding;
+  return { cx, cy, radius, length, ux: (dx - cx) / length, uy: (dy - cy) / length };
 }
 
 function rectangleAnchor(target: Target, dx: number, dy: number): CanvasArrowBinding {
   const { id, width, height } = target;
   const arc = corner(target, dx, dy);
-  if (arc) return onArc(target, arc);
+  if (arc) {
+    // Store the ray's intersection with the original box edge. Its radial
+    // projection in anchor() gives the nearest point on the rounded corner.
+    const scale = arc.radius / Math.max(Math.abs(arc.ux), Math.abs(arc.uy));
+    return {
+      elementId: id,
+      x: Math.max(0, Math.min(1, (arc.cx + scale * arc.ux) / width)),
+      y: Math.max(0, Math.min(1, (arc.cy + scale * arc.uy) / height)),
+    };
+  }
   // Clamp outside points to the box, and project inside points to the nearest side.
   let x = Math.max(0, Math.min(1, dx / width));
   let y = Math.max(0, Math.min(1, dy / height));
@@ -115,7 +116,6 @@ export function snapArrowPoint(
 export function resolveArrowBindings(
   elements: CanvasSceneElement[],
   existingIndex?: Map<string, CanvasSceneElement>,
-  resized?: Map<string, CanvasSceneElement>,
 ): CanvasSceneElement[] {
   if (!elements.some((element) => element.type === 'arrow' && (element.startBinding || element.endBinding))) {
     return elements;
@@ -125,13 +125,9 @@ export function resolveArrowBindings(
     if (element.type !== 'arrow' || (!element.startBinding && !element.endBinding)) return element;
     const arrow = { ...element };
     for (const key of ['startBinding', 'endBinding'] as const) {
-      let binding = arrow[key];
+      const binding = arrow[key];
       if (!binding) continue;
       const target = byId.get(binding.elementId);
-      if (target?.type === 'rect' && isTarget(target)) {
-        binding = adjustCorner(target, binding, resized?.get(target.id));
-        arrow[key] = binding;
-      }
       const point = isTarget(target) ? anchor(target, binding) : null;
       if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
         delete arrow[key];

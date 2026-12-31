@@ -221,6 +221,34 @@ it('圆角按圆弧吸附，缩放矩形后保留角度，旧方角绑定也贴�
   expect(scene.elements[1]).toMatchObject(endpoint);
 });
 
+it.each([{ widths: [100] }, { widths: [300, 200, 100] }])(
+  '矩形缩窄到 $widths 后保存重载，恢复原宽仍使用最初的顶边锚点',
+  async ({ widths }) => {
+    const target = { ...box, x: 0, y: 0, width: 1000, height: 200 };
+    const startBinding = snapArrowPoint([target], { x: 100, y: 0 }, 1).binding;
+    expect(startBinding).toEqual({ elementId: box.id, x: 0.1, y: 0 });
+    store().upsertSceneElements([target, { ...arrow, startBinding }]);
+    for (const width of widths) store().upsertSceneElements([{ ...target, width }]);
+    const projected = {
+      startBinding,
+      x1: expect.closeTo(22 - 22 * 12 / Math.hypot(12, 22)),
+      y1: expect.closeTo(22 - 22 * 22 / Math.hypot(12, 22)),
+    };
+    expect(store().scene.elements[0]).toMatchObject(projected);
+    await store().flushSave();
+    const saved = vi.mocked(canvasApi.saveCanvas).mock.calls.at(-1)![0].scene!;
+    expect(saved.elements[0]).toMatchObject(projected);
+    await store().loadCanvas('ws-2');
+    // Rust reconstructs absolute coordinates from the unrounded box on read.
+    Object.assign(saved.elements[0], { x1: 10, y1: 0 });
+    vi.mocked(canvasApi.getCanvas).mockResolvedValueOnce(mockCanvas({ scene: saved }));
+    await store().loadCanvas('ws-1');
+    expect(store().scene.elements[0]).toMatchObject(projected);
+    store().upsertSceneElements([target]);
+    expect(store().scene.elements[0]).toMatchObject({ startBinding, x1: 100, y1: 0 });
+  },
+);
+
 it('Shift 拖动端点时避开偏离锁定轴的边，允许吸附同轴目标', () => {
   store().upsertSceneElements([{ ...box, id: 'below', x: 125, y: 66, width: 50 }]);
   const { layer } = renderBoard();
