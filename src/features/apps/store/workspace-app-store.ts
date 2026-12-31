@@ -70,6 +70,10 @@ export type WorkspaceAppStore = WorkspaceAppStoreData & {
   reset: () => void;
 };
 
+function launchKey(workspaceId: string, installedAppId: string) {
+  return `${workspaceId}\0${installedAppId}`;
+}
+
 function toCommandError(error: unknown): CommandError {
   if (error instanceof AppApiError) {
     return { code: error.code, message: userMessageForError(error) };
@@ -285,9 +289,10 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
   },
 
   async addAndLaunchApp(workspaceId, installedAppId) {
-    if (get().launchingInstalledAppIds.includes(installedAppId)) return null;
+    const key = launchKey(workspaceId, installedAppId);
+    if (get().launchingInstalledAppIds.includes(key)) return null;
     set({
-      launchingInstalledAppIds: uniqueIds(get().launchingInstalledAppIds, installedAppId),
+      launchingInstalledAppIds: uniqueIds(get().launchingInstalledAppIds, key),
       appError: null,
     });
 
@@ -310,7 +315,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
           [workspaceId]: cached,
         },
         workspaceAppsLoading: stillCurrent ? false : get().workspaceAppsLoading,
-        launchingInstalledAppIds: withoutId(get().launchingInstalledAppIds, installedAppId),
+        launchingInstalledAppIds: withoutId(get().launchingInstalledAppIds, key),
         installedApps: stillCurrent
           ? get().installedApps.map((app) =>
               app.id === installedAppId ? { ...app, alreadyInWorkspace: true } : app,
@@ -331,7 +336,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
           : app,
       );
       set({
-        launchingInstalledAppIds: withoutId(get().launchingInstalledAppIds, installedAppId),
+        launchingInstalledAppIds: withoutId(get().launchingInstalledAppIds, key),
         appError: stillCurrent ? appError : get().appError,
         workspaceApps: stillCurrent ? cached : get().workspaceApps,
         workspaceAppsByWorkspaceId: {
@@ -425,7 +430,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
   },
 
   async handleInstalledAppAction(workspaceId, app) {
-    if (get().launchingInstalledAppIds.includes(app.id)) {
+    if (get().launchingInstalledAppIds.includes(launchKey(workspaceId, app.id))) {
       return;
     }
 

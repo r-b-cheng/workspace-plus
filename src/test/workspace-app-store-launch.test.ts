@@ -79,6 +79,21 @@ describe('addAndLaunchApp 不串工作区', () => {
     expect(state.installedApps[0]?.alreadyInWorkspace).toBe(false);
   });
 
+  it('同一应用的重复启动仅在相同工作区内去重', async () => {
+    const finish: Record<string, (value: ReturnType<typeof mockWorkspaceApp>) => void> = {};
+    vi.mocked(appApi.launchWorkspaceApp).mockImplementation(({ workspaceId }) => new Promise((resolve) => {
+      finish[workspaceId] = resolve;
+    }));
+    const a = useWorkspaceAppStore.getState().addAndLaunchApp('ws-a', 'app-chrome');
+    expect(await useWorkspaceAppStore.getState().addAndLaunchApp('ws-a', 'app-chrome')).toBeNull();
+    const b = useWorkspaceAppStore.getState().addAndLaunchApp('ws-b', 'app-chrome');
+    expect(appApi.launchWorkspaceApp).toHaveBeenCalledTimes(2);
+    finish['ws-a'](mockWorkspaceApp({ workspaceId: 'ws-a', installedAppId: 'app-chrome' }));
+    finish['ws-b'](mockWorkspaceApp({ workspaceId: 'ws-b', installedAppId: 'app-chrome' }));
+    await Promise.all([a, b]);
+    expect(useWorkspaceAppStore.getState().launchingInstalledAppIds).toEqual([]);
+  });
+
   it('预览返回前切到另一工作区时，不把 A 的预览态画到 B，并释放宿主', async () => {
     const launched = mockWorkspaceApp({
       id: 'wa-a',

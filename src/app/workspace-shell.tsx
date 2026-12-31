@@ -59,7 +59,10 @@ export function WorkspaceShell() {
   const installedAppsLoading = useWorkspaceAppStore((state) => state.installedAppsLoading);
   const workspaceAppsLoading = useWorkspaceAppStore((state) => state.workspaceAppsLoading);
   const refreshingInstalledApps = useWorkspaceAppStore((state) => state.refreshingInstalledApps);
-  const launchingInstalledAppIds = useWorkspaceAppStore((state) => state.launchingInstalledAppIds);
+  const launchingInstalledAppKeys = useWorkspaceAppStore((state) => state.launchingInstalledAppIds);
+  const launchingInstalledAppIds = launchingInstalledAppKeys
+    .filter((key) => key.startsWith(`${selectedWorkspaceId}\0`))
+    .map((key) => key.slice(`${selectedWorkspaceId}\0`.length));
   const pendingWorkspaceAppIds = useWorkspaceAppStore((state) => state.pendingWorkspaceAppIds);
   const appError = useWorkspaceAppStore((state) => state.appError);
   const loadWorkspaceApps = useWorkspaceAppStore((state) => state.loadWorkspaceApps);
