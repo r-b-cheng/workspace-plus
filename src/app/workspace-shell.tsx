@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { AddAppDialog } from '@/features/apps/components/add-app-dialog';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog';
 import { CurrentWorkspaceHeader } from '@/features/apps/components/current-workspace-header';
 import { useWorkspaceAppStore } from '@/features/apps/store/workspace-app-store';
 import { useMenuSearch } from '@/features/menu-search/use-menu-search';
@@ -65,6 +69,7 @@ export function WorkspaceShell() {
     .map((key) => key.slice(`${selectedWorkspaceId}\0`.length));
   const pendingWorkspaceAppIds = useWorkspaceAppStore((state) => state.pendingWorkspaceAppIds);
   const appError = useWorkspaceAppStore((state) => state.appError);
+  const clearAppError = useWorkspaceAppStore((state) => state.clearAppError);
   const alternateWindowError = useWorkspaceAppStore((state) => state.alternateWindowError);
   const loadWorkspaceApps = useWorkspaceAppStore((state) => state.loadWorkspaceApps);
   const clearWorkspaceApps = useWorkspaceAppStore((state) => state.clearWorkspaceApps);
@@ -259,17 +264,13 @@ export function WorkspaceShell() {
             {workspaceError.message}
           </p>
         )}
-        {appError && (
+        {appError && !isWindowClosedError(appError) && (
           <p
             role="alert"
             className="mx-4 max-h-20 shrink-0 overflow-auto rounded-lg bg-destructive/10 px-3 py-2 text-sm break-words text-destructive"
-            data-testid={isWindowClosedError(appError) ? 'window-closed-banner' : 'app-error-banner'}
+            data-testid="app-error-banner"
           >
-            {isWindowClosedError(appError)
-              ? appError === alternateWindowError
-                ? '所选窗口已关闭，可以切换到其他窗口。'
-                : '当前任务没有可用窗口，可以重新打开。'
-              : appError.message}
+            {appError.message}
           </p>
         )}
 
@@ -321,6 +322,27 @@ export function WorkspaceShell() {
           </div>
         )}
       </section>
+
+      <Dialog
+        open={Boolean(appError && isWindowClosedError(appError))}
+        onOpenChange={(open) => {
+          if (!open) clearAppError();
+        }}
+      >
+        <DialogContent data-testid="window-closed-dialog" className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>窗口已关闭</DialogTitle>
+            <DialogDescription>
+              {appError === alternateWindowError
+                ? '所选窗口已关闭，可以切换到其他窗口。'
+                : '当前任务没有可用窗口，可以重新打开。'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" onClick={clearAppError}>知道了</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <CreateWorkspaceDialog
         open={createDialogOpen}

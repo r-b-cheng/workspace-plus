@@ -69,6 +69,17 @@ describe('窗口关闭提示与重开', () => {
     vi.mocked(appApi.launchWorkspaceApp).mockReset();
   });
 
+  it('点击运行中的窗口时成功聚焦，不显示关闭弹窗', async () => {
+    const user = userEvent.setup();
+    vi.mocked(appApi.focusWorkspaceApp).mockResolvedValue(mockWorkspaceApp({ status: 'running' }));
+    render(<WorkspaceShell />);
+    await user.click(await screen.findByTestId('current-workspace-title'));
+    await user.click(screen.getByRole('button', { name: '管理关联资源' }));
+    await user.click(await screen.findByTestId('workspace-app-activate-button'));
+    await waitFor(() => expect(appApi.focusWorkspaceApp).toHaveBeenCalledWith({ workspaceAppId: 'wa-1' }));
+    expect(screen.queryByTestId('window-closed-dialog')).not.toBeInTheDocument();
+  });
+
   it('focus 返回 WindowClosed 时出现关闭提示和重开，且不重载冲掉状态', async () => {
     const user = userEvent.setup();
     vi.mocked(appApi.focusWorkspaceApp).mockRejectedValue(new AppApiError('WindowClosed', 'gone'));
@@ -81,10 +92,13 @@ describe('窗口关闭提示与重开', () => {
 
     await user.click(screen.getByTestId('workspace-app-activate-button'));
 
-    expect(await screen.findByTestId('window-closed-banner')).toHaveTextContent(WINDOW_CLOSED_HINT);
+    expect(await screen.findByTestId('window-closed-dialog')).toHaveTextContent(WINDOW_CLOSED_HINT);
     expect(screen.getByTestId('window-closed-hint')).toHaveTextContent(WINDOW_CLOSED_HINT);
     expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).toBeInTheDocument();
     expect(screen.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'closed');
+    await user.click(screen.getByRole('button', { name: '知道了' }));
+    expect(screen.queryByTestId('window-closed-dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).toBeInTheDocument();
     expect(vi.mocked(appApi.listWorkspaceApps).mock.calls.length).toBe(listCallsAfterLoad);
   });
 
@@ -98,7 +112,7 @@ describe('窗口关闭提示与重开', () => {
     await act(async () => {
       await useWorkspaceAppStore.getState().focusNativeWindow('nw-closed', 'wa-1');
     });
-    expect(screen.getByTestId('window-closed-banner')).toHaveTextContent('所选窗口已关闭，可以切换到其他窗口。');
+    expect(screen.getByTestId('window-closed-dialog')).toHaveTextContent('所选窗口已关闭，可以切换到其他窗口。');
   });
 
   it('启动失败发生在资源成功加载之后，画布仍显示已关联的失败卡片', async () => {
