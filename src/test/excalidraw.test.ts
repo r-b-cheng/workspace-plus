@@ -4,6 +4,7 @@ import { prepareExport } from '@/features/canvas/excalidraw/export';
 import { prepareImport } from '@/features/canvas/excalidraw/import';
 import type { Drawing } from '@/features/canvas/excalidraw/shared';
 import { normalizeCanvasScene } from '@/features/canvas/scene';
+import { boundingBox } from '@/features/canvas/scene-transform';
 
 const style = { color: '#176bff', strokeWidth: 3 };
 const shape = { x: -40, y: 10, width: 60, height: 30, ...style };
@@ -53,16 +54,21 @@ describe('Excalidraw v2 文件交换', () => {
     })));
   });
 
-  it('手写文字导出为 Excalifont，Virgil 和 Excalifont 均回导为可编辑手写体', () => {
-    const hand = { ...drawings[5], fontFamily: 'hand' } as const;
+  it.each([1, 5])('字体 %i 的 20 行手写文字保持可编辑，导入导出均提示行距近似', (fontFamily) => {
+    const text = Array(20).fill('Hello 世界').join('\n');
+    const imported = prepareImport(file([{
+      ...box, type: 'text', text, fontFamily, fontSize: 20, lineHeight: 1.25, height: 500,
+    }]));
+    expect(imported.issues.join()).toMatch(/手写字体.*Shantell Sans.*行距近似.*高度/);
+    const [hand] = normalizeCanvasScene(imported).elements;
+    expect(hand).toMatchObject({ type: 'text', fontFamily: 'hand', text, fontSize: 20 });
+    expect(boundingBox(hand).height).toBe(520);
     const exported = prepareExport([hand]);
+    expect(exported.issues.join()).toMatch(/手写字体.*Excalifont.*行距近似.*高度/);
     const [label] = JSON.parse(exported.json).elements;
-    expect(label).toMatchObject({ fontFamily: 5, lineHeight: 1.25, originalText: hand.text });
-    for (const fontFamily of [1, 5]) {
-      const imported = prepareImport(file([{ ...label, fontFamily }]));
-      expect(imported.issues).toEqual([]);
-      expect(normalizeCanvasScene(imported).elements[0]).toEqual({ ...hand, id: imported.elements[0].id });
-    }
+    expect(label).toMatchObject({ fontFamily: 5, lineHeight: 1.25, height: 500, originalText: text });
+    const [reimported] = prepareImport(exported.json).elements;
+    expect(reimported).toEqual({ ...hand, id: reimported.id });
   });
 
   it('报告旧绑定近似、悬挂绑定和特殊样式，保留可编辑部分', () => {

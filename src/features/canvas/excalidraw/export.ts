@@ -32,6 +32,7 @@ function geometry(element: Drawing, issues: Issues) {
     const { width } = estimateTextSize(text, fontSize, fontFamily);
     const height = fontSize * lines.length * lineHeight;
     if (!coordinate(width) || !coordinate(height)) return null;
+    if (fontFamily === 'hand') issues.add('手写字体改用 Excalifont，字形和行距近似，多行文字高度可能变化');
     if (fontFamily === 'serif') issues.add('衬线字体在 Excalidraw 中使用 Helvetica，保留回导标记');
     return {
       type, x, y, width, height, text, originalText: text, fontSize, lineHeight,

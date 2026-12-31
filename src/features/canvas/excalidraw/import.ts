@@ -63,6 +63,7 @@ function readText(item: Fields, issues: Issues) {
   const fontFamily = hand ? 'hand' : item.fontFamily === 3 ? 'mono' : serifMarker(item) ? 'serif' : 'sans';
   const text = item.originalText ?? item.text;
   if (typeof item.text !== 'string' || typeof text !== 'string' || !text.trim() || !validSize(item.fontSize)) return null;
+  if (hand) issues.add('手写字体改用 Shantell Sans，字形和行距近似，多行文字高度可能变化');
   return { type: 'text', fontFamily, fontSize: item.fontSize, text } as const;
 }
 
