@@ -217,7 +217,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       if (seq !== installedAppsRequestSeq) {
         return;
       }
-      if (isMacOS() && !installedApps.some((app) => app.source === 'commonPath')) {
+      if (isMacOS() && installedApps.length === 0) {
         set({ installedApps });
         initialMacScan ??= appApi.refreshInstalledApps().finally(() => {
           initialMacScan = undefined;
@@ -465,6 +465,16 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       const path = await appApi.pickManualAppPath();
       if (!path) {
         return;
+      }
+
+      if (isMacOS()) {
+        const existing = get().installedApps.find(
+          (app) => app.displayPath === path && app.isAvailable !== false,
+        );
+        if (existing) {
+          await get().handleInstalledAppAction(workspaceId, existing);
+          return;
+        }
       }
 
       const added = await appApi.addManualApp({ path });

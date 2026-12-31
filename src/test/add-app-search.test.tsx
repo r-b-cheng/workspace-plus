@@ -8,7 +8,7 @@ import { AddAppDialog } from '@/features/apps/components/add-app-dialog';
 import { AppSearchResults, filterInstalledApps } from '@/features/apps/components/app-search-results';
 import { useWorkspaceAppStore } from '@/features/apps/store/workspace-app-store';
 import type { InstalledApp } from '@/lib/types';
-import { mockInstalledApp } from '@/test/fixtures';
+import { mockInstalledApp, mockWorkspaceApp } from '@/test/fixtures';
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
 
@@ -65,10 +65,34 @@ describe('添加软件搜索与已加入状态', () => {
     expect(scan).toHaveBeenCalledTimes(1);
   });
 
-  it('macOS 扫描失败保留手动添加的软件并允许重试', async () => {
+  it('macOS 打开已有手动条目的列表和选择已收录的应用时避免重复添加', async () => {
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
-    const manual = mockInstalledApp({ source: 'manualPath', platform: 'macos' });
+    const path = '/Applications/Safari.app';
+    const manual = mockInstalledApp({
+      source: 'manualPath',
+      platform: 'macos',
+      displayPath: path,
+      alreadyInWorkspace: true,
+    });
     vi.spyOn(appApi, 'listInstalledApps').mockResolvedValue([manual]);
+    const scan = vi.spyOn(appApi, 'refreshInstalledApps').mockResolvedValue([]);
+    vi.spyOn(appApi, 'pickManualAppPath').mockResolvedValue(path);
+    const add = vi.spyOn(appApi, 'addManualApp').mockResolvedValue(manual);
+    const running = mockWorkspaceApp({ installedAppId: manual.id, status: 'running' });
+    const focus = vi.spyOn(appApi, 'focusWorkspaceApp').mockResolvedValue(running);
+    useWorkspaceAppStore.setState({ workspaceApps: [running], currentWorkspaceId: 'ws-1' });
+    const store = useWorkspaceAppStore.getState();
+
+    await store.openAddAppDialog('ws-1');
+    await store.addManualAndOpen('ws-1');
+    expect(scan).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
+    expect(focus).toHaveBeenCalledWith({ workspaceAppId: running.id });
+  });
+
+  it('macOS 扫描失败后允许重试', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    vi.spyOn(appApi, 'listInstalledApps').mockResolvedValue([]);
     const scan = vi.spyOn(appApi, 'refreshInstalledApps')
       .mockRejectedValueOnce(new Error())
       .mockResolvedValue([]);
@@ -76,7 +100,7 @@ describe('添加软件搜索与已加入状态', () => {
 
     await store.openAddAppDialog('ws-1');
     expect(useWorkspaceAppStore.getState()).toMatchObject({
-      installedApps: [manual],
+      installedApps: [],
       installedAppsLoading: false,
       appError: { code: 'Internal' },
     });
