@@ -304,7 +304,18 @@ fn is_macos_inner_executable_input(path: &Path) -> bool {
     crate::platform::rules::is_macos_bundle_executable(&path.to_string_lossy())
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+// Compare original paths before resolving symlinks. An installed path can be
+// temporarily unavailable during an update, and case matters to canonicalize.
+fn same_app_path(left: &Path, right: &Path) -> bool {
+    if left == right {
+        return true;
+    }
+    if let (Ok(left), Ok(right)) = (left.canonicalize(), right.canonicalize()) {
+        return left == right;
+    }
+    normalize_macos_path(&left.to_string_lossy()) == normalize_macos_path(&right.to_string_lossy())
+}
+
 pub fn window_belongs_to_app(
     process_path: Option<&str>,
     bundle_path: &Path,
@@ -313,14 +324,23 @@ pub fn window_belongs_to_app(
     let Some(process_path) = process_path else {
         return false;
     };
-    let process = normalize_macos_path(process_path);
-    if let Some(executable) = executable_path {
-        if process == normalize_macos_path(&executable.to_string_lossy()) {
-            return true;
-        }
+    let process = Path::new(process_path);
+    if process == bundle_path {
+        return true;
     }
-    let bundle = normalize_macos_path(&bundle_path.to_string_lossy());
-    process == bundle || process.starts_with(&format!("{bundle}/"))
+    if let Some(executable) = executable_path.filter(|path| *path != bundle_path) {
+        // Avoid filesystem lookups for unrelated processes on each watchdog tick.
+        return process
+            .file_name()
+            .zip(executable.file_name())
+            .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b) && same_app_path(process, executable));
+    }
+    // The plist may not expose CFBundleExecutable. Only accept direct bundle
+    // executables, never nested helper apps or an identically named other app.
+    process
+        .parent()
+        .filter(|parent| parent.ends_with("Contents/MacOS"))
+        .is_some_and(|parent| same_app_path(parent, &bundle_path.join("Contents/MacOS")))
 }
 
 #[cfg(test)]
@@ -328,6 +348,61 @@ mod tests {
     use super::*;
     use crate::platform::PlatformErrorCode;
     use std::io::Write;
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_bundle_matches_launch_refresh_and_focus() {
+        use crate::platform::rules::{list_matching_windows, pick_focus_window, WindowMatchHint};
+        use crate::platform::PlatformWindow;
+
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir
+            .path()
+            .join("Cryptexes/App/System/Applications/Safari.app");
+        let executable = real.join("Contents/MacOS/Safari");
+        fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        fs::write(&executable, []).unwrap();
+        let alias = dir.path().join("Safari.app");
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        let target = resolve_existing_launch_target(alias.to_str().unwrap()).unwrap();
+        let process = executable.canonicalize().unwrap();
+        assert!(window_belongs_to_app(
+            process.to_str(),
+            &target.bundle_path,
+            target.executable_path.as_deref(),
+        ));
+
+        let hint = WindowMatchHint {
+            launch_target: Some(alias.to_string_lossy().into_owned()),
+            executable_path: target
+                .executable_path
+                .map(|p| p.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let desktop = [PlatformWindow {
+            native_window_id: encode_macos_window_id(42, 61),
+            process_id: Some(42),
+            title: "Start Page".into(),
+            process_path: Some(process.to_string_lossy().into_owned()),
+        }];
+        assert_eq!(list_matching_windows(&desktop, &hint).len(), 1);
+        assert!(pick_focus_window(&desktop, &hint).is_some());
+    }
+
+    #[test]
+    fn missing_executable_metadata_only_matches_direct_bundle_executables() {
+        let bundle = Path::new("/Applications/Browser.app");
+        let matches = |path| window_belongs_to_app(Some(path), bundle, Some(bundle));
+        assert!(matches("/Applications/Browser.app/Contents/MacOS/Browser"));
+        assert!(!matches("/Other/Browser.app/Contents/MacOS/Browser"));
+        assert!(!matches(
+            "/Applications/Browser.app/Contents/Helpers/Helper.app/Contents/MacOS/Browser"
+        ));
+        assert!(!matches(
+            "/Applications/Browser.app.bundle/Contents/MacOS/Browser"
+        ));
+        assert!(!window_belongs_to_app(None, bundle, None));
+    }
 
     fn write_xml_plist(dir: &Path, xml: &str) {
         let contents = dir.join("Contents");
