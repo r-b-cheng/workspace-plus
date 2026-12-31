@@ -839,7 +839,7 @@ function SceneElementShape({
         pointerEvents="none"
       >
         {layout.lines.map((line, index) => (
-          <tspan key={index} x={element.x} y={element.y + (index + 0.5) * layout.lineHeight}>{line}</tspan>
+          <tspan key={index} x={element.x} y={element.y + (index + 0.5) * layout.lineHeight} unicodeBidi="isolate">{line}</tspan>
         ))}
       </text>
     </g>

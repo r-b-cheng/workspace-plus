@@ -54,25 +54,33 @@ function visualCaret(span: SVGTSpanElement, offsets: number[], x: number): numbe
   if (!(text instanceof Text) || !matrix || text.length !== offsets.at(-1)) return;
   const screenX = matrix.a * x + matrix.e;
   const range = document.createRange();
+  const bounds = (index: number) => {
+    range.setStart(text, offsets[index]);
+    range.setEnd(text, offsets[index + 1]);
+    return range.getBoundingClientRect();
+  };
   let distance = Infinity;
-  let caret: number | undefined;
+  let hit = -1;
   for (let i = 0; i + 1 < offsets.length; i++) {
-    const from = offsets[i];
-    const to = offsets[i + 1];
-    range.setStart(text, from);
-    range.setEnd(text, to);
-    const { left, right } = range.getBoundingClientRect();
+    const { left, right } = bounds(i);
     if (right <= left) continue;
-    const reversed = rtl.test(text.data[from]) && !/\p{Number}/u.test(text.data[from]);
-    const before = Math.abs((reversed ? right : left) - screenX);
-    const after = Math.abs((reversed ? left : right) - screenX);
-    if (left <= screenX && screenX <= right) return before < after ? from : to;
-    if (Math.min(before, after) < distance) {
-      distance = Math.min(before, after);
-      caret = before < after ? from : to;
+    const gap = Math.max(left - screenX, screenX - right, 0);
+    if (gap < distance) {
+      distance = gap;
+      hit = i;
+      if (!gap) break;
     }
   }
-  return caret;
+  if (hit < 0) return;
+  const { left, right } = bounds(hit);
+  const cluster = text.data.slice(offsets[hit], offsets[hit + 1]);
+  let reversed = rtl.test(cluster) && !/\p{Number}/u.test(cluster);
+  // Spaces and punctuation inside a bidi run follow their visual neighbours.
+  if (!/[\p{Letter}\p{Number}]/u.test(cluster) && hit > 0 && hit + 2 < offsets.length) {
+    reversed = bounds(hit - 1).left > left && bounds(hit + 1).left < left;
+  }
+  const leftHalf = screenX < (left + right) / 2;
+  return leftHalf === reversed ? offsets[hit + 1] : offsets[hit];
 }
 
 // The textarea takes a UTF-16 offset. Search measured prefixes at grapheme
