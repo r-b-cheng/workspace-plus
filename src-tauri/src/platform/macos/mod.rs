@@ -7,6 +7,8 @@
 mod logic;
 mod plist;
 
+pub(crate) use logic::window_belongs_to_app;
+
 #[cfg(target_os = "macos")]
 mod native;
 

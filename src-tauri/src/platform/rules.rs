@@ -408,6 +408,22 @@ pub fn extra_new_instance_args(executable_path: Option<&str>, existing_args: &st
 }
 
 fn process_identity(window: &PlatformWindow, hint: &WindowMatchHint) -> ProcessIdentity {
+    if let Some(bundle) = hint
+        .launch_target
+        .as_deref()
+        .filter(|path| path_extension(path) == "app")
+    {
+        return if crate::platform::macos::window_belongs_to_app(
+            window.process_path.as_deref(),
+            Path::new(bundle),
+            hint.executable_path.as_deref().map(Path::new),
+        ) {
+            ProcessIdentity::ExactPath
+        } else {
+            ProcessIdentity::None
+        };
+    }
+
     let Some(window_path) = window
         .process_path
         .as_deref()

@@ -7,6 +7,9 @@ use std::ptr;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use objc2::rc::autoreleasepool;
+use objc2_app_kit::NSRunningApplication;
+
 use crate::platform::macos::logic::{
     closed_window_error, decode_macos_window_id, encode_macos_window_id,
     focus_denied_without_permission, window_belongs_to_app, MacosWindowKey, ResolvedMacosTarget,
@@ -197,7 +200,19 @@ pub fn is_process_trusted() -> bool {
     unsafe { AXIsProcessTrusted() != 0 }
 }
 
-pub fn process_path_for_pid(pid: u32) -> Option<String> {
+fn registered_executable(pid: u32) -> Option<String> {
+    // The watchdog runs on a long-lived Rust thread without a Cocoa run loop.
+    autoreleasepool(|_| {
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid as i32)?;
+        let url = app.executableURL()?;
+        if !url.isFileURL() {
+            return None;
+        }
+        Some(url.path()?.to_string())
+    })
+}
+
+fn process_path_for_pid(pid: u32) -> Option<String> {
     let mut buf = vec![0u8; PROC_PIDPATHINFO_MAXSIZE];
     let written = unsafe {
         proc_pidpath(
@@ -227,7 +242,8 @@ pub fn list_top_level_windows() -> Result<Vec<PlatformWindow>, PlatformError> {
         )
     };
     let Some(info) = OwnedCf::from_create(info) else {
-        return Ok(Vec::new());
+        // A failed query is not an empty desktop. The watchdog skips errors.
+        return Err(PlatformError::internal("could not query desktop windows"));
     };
 
     let count = unsafe { CFArrayGetCount(info.as_ptr()) };
@@ -240,7 +256,8 @@ pub fn list_top_level_windows() -> Result<Vec<PlatformWindow>, PlatformError> {
         if item.is_null() {
             continue;
         }
-        let Some(window) = describe_window(item, self_pid, &mut path_cache) else {
+        let Some(window) = describe_window(item, self_pid, &mut path_cache, registered_executable)
+        else {
             continue;
         };
         windows.push(window);
@@ -252,23 +269,35 @@ fn describe_window(
     dict: CfTypeRef,
     self_pid: u32,
     path_cache: &mut std::collections::HashMap<u32, Option<String>>,
+    appkit_path: impl FnOnce(u32) -> Option<String>,
 ) -> Option<PlatformWindow> {
     let layer = dict_i64(dict, "kCGWindowLayer").unwrap_or(-1);
     if layer != 0 {
         return None;
     }
-    let pid = dict_i64(dict, "kCGWindowOwnerPID")? as u32;
+    let pid = u32::try_from(dict_i64(dict, "kCGWindowOwnerPID")?).ok()?;
     if pid == 0 || pid == self_pid {
         return None;
     }
-    let window_number = dict_i64(dict, "kCGWindowNumber")? as u32;
-    let title = dict_string(dict, "kCGWindowName").unwrap_or_default();
-    if title.trim().is_empty() {
+    let window_number = u32::try_from(dict_i64(dict, "kCGWindowNumber")?).ok()?;
+    if window_number == 0 {
         return None;
     }
+    let title = dict_string(dict, "kCGWindowName")
+        .filter(|title| !title.trim().is_empty())
+        .or_else(|| {
+            // macOS can redact titles. Avoid counting the many offscreen,
+            // unnamed backing windows that browsers also own.
+            if dict_value(dict, "kCGWindowIsOnscreen")? != unsafe { kCFBooleanTrue } {
+                return None;
+            }
+            dict_string(dict, "kCGWindowOwnerName")
+        })?;
     let process_path = path_cache
         .entry(pid)
-        .or_insert_with(|| process_path_for_pid(pid))
+        // After an in-place update proc_pidpath can point at a temporary
+        // code_sign_clone .app.bundle while AppKit retains the launch URL.
+        .or_insert_with(|| appkit_path(pid).or_else(|| process_path_for_pid(pid)))
         .clone();
     Some(PlatformWindow {
         native_window_id: encode_macos_window_id(pid, window_number),
@@ -407,7 +436,12 @@ fn raise_window(key: &MacosWindowKey, title: &str) -> Result<FocusWindowResult, 
         return Err(focus_denied_without_permission());
     }
 
-    let restored = raise_named_ax_window(app.as_ptr(), title);
+    let app_name = autoreleasepool(|_| {
+        let running =
+            NSRunningApplication::runningApplicationWithProcessIdentifier(key.process_id as i32)?;
+        Some(running.localizedName()?.to_string())
+    });
+    let restored = raise_named_ax_window(app.as_ptr(), title, app_name.as_deref());
     if matches!(restored, Err(code) if code == K_AX_ERROR_API_DISABLED) {
         return Err(focus_denied_without_permission());
     }
@@ -417,7 +451,20 @@ fn raise_window(key: &MacosWindowKey, title: &str) -> Result<FocusWindowResult, 
     })
 }
 
-fn raise_named_ax_window(app: CfTypeRef, title: &str) -> Result<bool, i32> {
+// Chrome appends " - Google Chrome" and sometimes " (Incognito)" to
+// AXTitle, while Core Graphics reports just the document title.
+fn has_app_suffix(ax_title: &str, title: &str, app_name: &str) -> bool {
+    let Some(suffix) = ax_title
+        .strip_prefix(title)
+        .and_then(|rest| rest.strip_prefix(" - "))
+        .and_then(|rest| rest.strip_prefix(app_name))
+    else {
+        return false;
+    };
+    suffix.is_empty() || (suffix.starts_with(" (") && suffix.ends_with(')'))
+}
+
+fn raise_named_ax_window(app: CfTypeRef, title: &str, app_name: Option<&str>) -> Result<bool, i32> {
     let windows_attr = cf_string("AXWindows").ok_or(K_AX_ERROR_API_DISABLED)?;
     let mut value: CfTypeRef = ptr::null();
     let err = unsafe { AXUIElementCopyAttributeValue(app, windows_attr.as_ptr(), &mut value) };
@@ -433,7 +480,8 @@ fn raise_named_ax_window(app: CfTypeRef, title: &str) -> Result<bool, i32> {
     let raise_action = cf_string("AXRaise").ok_or(K_AX_ERROR_API_DISABLED)?;
     let count = unsafe { CFArrayGetCount(windows.as_ptr()) };
 
-    let mut chosen: Option<CfTypeRef> = None;
+    let mut exact = Vec::new();
+    let mut decorated = Vec::new();
     for index in 0..count {
         let element = unsafe { CFArrayGetValueAtIndex(windows.as_ptr(), index) };
         if element.is_null() {
@@ -451,17 +499,19 @@ fn raise_named_ax_window(app: CfTypeRef, title: &str) -> Result<bool, i32> {
         } else {
             None
         };
-        if ax_title.as_deref() == Some(title) {
-            chosen = Some(element);
-            break;
-        }
-        if chosen.is_none() {
-            chosen = Some(element);
+        if count == 1 || ax_title.as_deref() == Some(title) {
+            exact.push(element);
+        } else if let (Some(ax_title), Some(name)) = (ax_title, app_name) {
+            if has_app_suffix(&ax_title, title, name) {
+                decorated.push(element);
+            }
         }
     }
 
-    let Some(element) = chosen else {
-        return Ok(false);
+    // Keep app activation as the fallback when titles cannot distinguish windows.
+    let element = match (exact.as_slice(), decorated.as_slice()) {
+        ([element], _) | ([], [element]) => *element,
+        _ => return Ok(false),
     };
 
     let mut restored = false;
@@ -491,3 +541,99 @@ fn raise_named_ax_window(app: CfTypeRef, title: &str) -> Result<bool, i32> {
     Ok(restored)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::rules::{list_matching_windows, pick_focus_window, WindowMatchHint};
+    use core_foundation::base::TCFType;
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::CFString;
+    use std::collections::HashMap;
+
+    #[test]
+    fn accessibility_title_matches_browser_suffix_without_matching_longer_page_titles() {
+        let matches = |ax_title| has_app_suffix(ax_title, "New Tab", "Google Chrome");
+        assert!(matches("New Tab - Google Chrome"));
+        assert!(matches("New Tab - Google Chrome (Incognito)"));
+        assert!(!matches("New Tab - Docs - Google Chrome"));
+        assert!(!matches("New Tab - Google Chrome Beta"));
+    }
+
+    fn window_info(number: i32, layer: i32, title: Option<&str>, visible: bool) -> CFDictionary {
+        let mut fields = vec![
+            // A real PID with a different proc_pidpath exercises lookup precedence.
+            (
+                "kCGWindowOwnerPID",
+                CFNumber::from(std::process::id() as i32).as_CFType(),
+            ),
+            ("kCGWindowLayer", CFNumber::from(layer).as_CFType()),
+            ("kCGWindowNumber", CFNumber::from(number).as_CFType()),
+            ("kCGWindowOwnerName", CFString::new("Browser").as_CFType()),
+        ];
+        if visible {
+            fields.push(("kCGWindowIsOnscreen", CFBoolean::true_value().as_CFType()));
+        }
+        if let Some(title) = title {
+            fields.push(("kCGWindowName", CFString::new(title).as_CFType()));
+        }
+        let pairs: Vec<_> = fields
+            .into_iter()
+            .map(|(k, v)| (CFString::new(k), v))
+            .collect();
+        CFDictionary::from_CFType_pairs(&pairs).into_untyped()
+    }
+
+    #[test]
+    fn named_offscreen_window_uses_process_path_when_appkit_has_no_url() {
+        let info = window_info(74, 0, Some("Minimized"), false);
+        let mut cache = HashMap::new();
+        let pid = std::process::id();
+        assert!(describe_window(info.as_CFTypeRef(), pid, &mut cache, |_| None).is_none());
+        let window = describe_window(info.as_CFTypeRef(), 1, &mut cache, |_| None).unwrap();
+        assert_eq!(window.title, "Minimized");
+        assert_eq!(
+            window.process_path.unwrap(),
+            process_path_for_pid(pid).unwrap()
+        );
+    }
+
+    #[test]
+    fn shared_pid_keeps_distinct_windows_with_registered_executable_and_redacted_titles() {
+        let path = "/Applications/Browser.app/Contents/MacOS/Browser";
+        let mut cache = HashMap::new();
+        let mut lookups = 0;
+        let desktop: Vec<_> = [
+            window_info(74, 0, None, true),
+            window_info(88, 0, Some(" "), true),
+            window_info(90, 0, None, false),
+            window_info(91, 1, Some("Overlay"), true),
+            window_info(0, 0, Some("Invalid"), true),
+        ]
+        .iter()
+        .filter_map(|info| {
+            describe_window(info.as_CFTypeRef(), 1, &mut cache, |pid| {
+                assert_eq!(pid, std::process::id());
+                lookups += 1;
+                Some(path.into())
+            })
+        })
+        .collect();
+        assert_eq!(lookups, 1);
+        assert_eq!(desktop.len(), 2);
+        assert!(desktop.iter().all(|window| window.title == "Browser"));
+        let mut hint = WindowMatchHint {
+            launch_target: Some("/Applications/Browser.app".into()),
+            executable_path: Some(path.into()),
+            ..Default::default()
+        };
+        assert_eq!(list_matching_windows(&desktop, &hint).len(), 2);
+        assert!(pick_focus_window(&desktop, &hint).is_none());
+        hint.stored_window_id = Some(encode_macos_window_id(std::process::id(), 88));
+        let picked = pick_focus_window(&desktop, &hint).unwrap();
+        assert_eq!(picked.native_window_id, desktop[1].native_window_id);
+        hint.exclude_window_ids.push(picked.native_window_id);
+        assert_eq!(list_matching_windows(&desktop, &hint).len(), 1);
+    }
+}
