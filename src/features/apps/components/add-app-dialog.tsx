@@ -11,6 +11,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { AppSearchResults } from '@/features/apps/components/app-search-results';
+import { isMacOS } from '@/lib/platform';
 import type { InstalledApp } from '@/lib/types';
 
 type AddAppDialogProps = {
@@ -78,7 +79,7 @@ export function AddAppDialog({
             variant="outline"
             className="h-auto rounded-lg px-3 py-2"
             data-testid="refresh-installed-apps-button"
-            disabled={refreshing}
+            disabled={refreshing || (isMacOS() && loading)}
             onClick={onRefresh}
           >
             <RefreshCw size={16} />
@@ -92,7 +93,7 @@ export function AddAppDialog({
             onClick={onAddManual}
           >
             <FolderPlus size={16} />
-            手动添加 exe / lnk
+            {isMacOS() ? '手动添加 .app' : '手动添加 exe / lnk'}
           </Button>
         </div>
       </DialogContent>
