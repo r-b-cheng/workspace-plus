@@ -4,6 +4,7 @@ use crate::errors::AppError;
 
 pub mod apps;
 pub mod canvas;
+pub mod excalidraw;
 pub mod settings;
 pub mod workspaces;
 
