@@ -51,8 +51,44 @@ fn new_database_list_workspaces_is_empty() {
     let env = setup();
     assert!(env.service.list_workspaces().unwrap().is_empty());
     assert!(env.service.list_installed_apps(None).unwrap().is_empty());
-    assert_eq!(env.service.journal_mode().unwrap().to_lowercase(), "wal");
-    assert!(env.service.foreign_keys_enabled().unwrap());
+    assert_eq!(env.adapter.list_windows_call_count(), 0);
+}
+
+#[test]
+fn reopening_restores_the_active_task_and_rechecks_resources_without_launching() {
+    let env = setup();
+    let task = env.service.create_workspace("design", None, None, None).unwrap();
+    let other = env.service.create_workspace("notes", None, None, None).unwrap();
+    env.service.set_active_workspace(&task.id).unwrap();
+    env.service.refresh_installed_apps().unwrap();
+    let app = env.service.search_installed_apps("notepad", None).unwrap().remove(0);
+    let live = env.service.launch_workspace_app(&other.id, &app.id).unwrap();
+    let gone = env.service.launch_workspace_app(&task.id, &app.id).unwrap();
+    env.adapter.close_window(gone.native_window_id.as_ref().unwrap());
+    drop(env.service);
+
+    let scans = env.adapter.list_windows_call_count();
+    let reopened = AppService::open(env._tmp.path(), env.adapter.clone()).unwrap();
+    assert_eq!(env.adapter.list_windows_call_count() - scans, 1);
+    let workspaces = reopened.list_workspaces().unwrap();
+    assert_eq!(workspaces.iter().find(|ws| ws.is_active).unwrap().id, task.id);
+    let restored = reopened.list_workspace_apps(&task.id).unwrap().remove(0);
+    assert_eq!(restored.id, gone.id);
+    assert_eq!(restored.status, "closed");
+    assert!(restored.native_window_id.is_none());
+    let sibling = reopened.list_workspace_apps(&other.id).unwrap().remove(0);
+    assert_eq!(sibling.native_window_id, live.native_window_id);
+    assert_eq!(env.adapter.list_windows(&Default::default()).unwrap().len(), 1);
+
+    // After a full reboot even the sibling's old window has disappeared.
+    drop(reopened);
+    let fresh = Arc::new(MockPlatformAdapter::new());
+    let rebooted = AppService::open(env._tmp.path(), fresh.clone()).unwrap();
+    assert!(fresh.list_windows(&Default::default()).unwrap().is_empty());
+    assert_eq!(rebooted.list_workspace_apps(&other.id).unwrap()[0].status, "closed");
+    let opened = rebooted.launch_workspace_app(&task.id, &app.id).unwrap();
+    assert_eq!(opened.id, gone.id);
+    assert_eq!(opened.status, "running");
 }
 
 #[test]

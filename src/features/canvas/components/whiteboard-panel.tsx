@@ -45,6 +45,7 @@ import {
   type CanvasFlowData,
 } from '@/features/canvas/persist';
 import { boundingBox, unionBoundingBoxes } from '@/features/canvas/scene-transform';
+import { MAX_ZOOM, MIN_ZOOM, useWorkspaceViewport } from '@/features/canvas/workspace-viewport';
 import { canMutateCanvas, useCanvasStore } from '@/features/canvas/store/canvas-store';
 import type { WorkspaceApp } from '@/lib/types';
 import { appsForCanvas, resourceAppId, resourceBinding } from '../resource-layout';
@@ -229,6 +230,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
   const { screenToFlowPosition, getNodes, fitBounds, setViewport } = useReactFlow();
   const paneRef = useRef<HTMLDivElement>(null);
   const drawingLayerRef = useRef<DrawingLayerHandle>(null);
+  const viewportProps = useWorkspaceViewport(workspaceId);
   const drawing = drawingTool !== 'select';
   const blockCardDelete = hand || drawing || selectedElementIds.length > 0;
 
@@ -516,6 +518,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
       data-canvas-drawing-tool={drawingTool}
     >
       <ReactFlow
+        {...viewportProps}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
@@ -544,8 +547,9 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
         }}
         deleteKeyCode={blockCardDelete || previewActive ? null : ['Backspace', 'Delete']}
         zoomOnDoubleClick={false}
-        minZoom={0.35}
-        maxZoom={2}
+        minZoom={MIN_ZOOM}
+        maxZoom={MAX_ZOOM}
+        onlyRenderVisibleElements={nodes.length >= 100}
         fitView={false}
         proOptions={{ hideAttribution: false }}
       >
@@ -575,9 +579,9 @@ function ZoomControls({ onFit }: { onFit: () => void }) {
   const { zoom } = useViewport();
   return (
     <div className="studio-zoom studio-glass nopan nodrag" role="group" aria-label="画布视图">
-      <button type="button" aria-label="缩小" disabled={zoom <= 0.35} onClick={() => void zoomOut()}><Minus /></button>
+      <button type="button" aria-label="缩小" disabled={zoom <= MIN_ZOOM} onClick={() => void zoomOut()}><Minus /></button>
       <span>{Math.round(zoom * 100)}%</span>
-      <button type="button" aria-label="放大" disabled={zoom >= 2} onClick={() => void zoomIn()}><Plus /></button>
+      <button type="button" aria-label="放大" disabled={zoom >= MAX_ZOOM} onClick={() => void zoomIn()}><Plus /></button>
       <i />
       <button type="button" aria-label="适合窗口" onClick={onFit}><Maximize /></button>
     </div>

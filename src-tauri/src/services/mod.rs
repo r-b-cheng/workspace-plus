@@ -98,7 +98,7 @@ impl AppService {
     pub fn open(root: impl AsRef<Path>, adapter: Arc<dyn PlatformAdapter>) -> Result<Self, AppError> {
         let paths = AppPaths::from_root(root.as_ref().to_path_buf())?;
         let conn = open_database(&paths.db_path)?;
-        Ok(Self {
+        let service = Self {
             conn: Mutex::new(conn),
             adapter,
             paths,
@@ -107,7 +107,9 @@ impl AppService {
             last_released_preview_seq: Mutex::new(0),
             embed_ops: Mutex::new(()),
             window_change_sink: Mutex::new(None),
-        })
+        };
+        service.restore_window_status()?;
+        Ok(service)
     }
 
     pub fn adapter(&self) -> &dyn PlatformAdapter {
@@ -1882,8 +1884,8 @@ fn reconcile_workspace_app_window_status(
             "running",
             now,
         )?;
-    } else {
-        storage::workspace_app_update_focus(conn, workspace_app_id, "window_closed", None, now)?;
+    } else if last_window_id.is_some() || current_status != "window_closed" {
+        storage::workspace_app_set_last_window(conn, workspace_app_id, None, "window_closed", now)?;
     }
     Ok(())
 }

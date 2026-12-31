@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { canvasApi } from '@/features/api/canvas-api';
 import { AppApiError } from '@/features/api/tauri-client';
-import { SAVE_DEBOUNCE_MS, useCanvasStore } from '@/features/canvas/store/canvas-store';
+import { flushCanvasBeforeClose, SAVE_DEBOUNCE_MS, useCanvasStore } from '@/features/canvas/store/canvas-store';
 import type { Canvas } from '@/lib/types';
 import { mockCanvas, mockCanvasEdge, mockCanvasNode } from '@/test/fixtures';
 
@@ -326,7 +326,7 @@ describe('canvas store 工作区隔离与保存重试', () => {
     expect(canvasApi.saveCanvas).not.toHaveBeenCalled();
   });
 
-  it('保存失败后可重试', async () => {
+  it('自动保存前退出时立即写入，失败阻止退出，手动重试成功后可退出', async () => {
     vi.mocked(canvasApi.getCanvas).mockResolvedValue(mockCanvas({ workspaceId: 'ws-1', nodes: [], edges: [] }));
     vi.mocked(canvasApi.saveCanvas)
       .mockRejectedValueOnce(new AppApiError('Internal', 'disk full'))
@@ -342,13 +342,14 @@ describe('canvas store 工作区隔离与保存重试', () => {
     const created = useCanvasStore.getState().createMarkdownCard();
     expect(created?.workspaceId).toBe('ws-1');
 
-    await useCanvasStore.getState().flushSave();
+    expect(await flushCanvasBeforeClose()).toBe(false);
     expect(useCanvasStore.getState().saveStatus).toBe('save-failed');
     expect(useCanvasStore.getState().dirty).toBe(true);
 
     await useCanvasStore.getState().retrySave();
     expect(useCanvasStore.getState().saveStatus).toBe('saved');
     expect(useCanvasStore.getState().lastSavedAt).toBe('2026-08-20T12:00:00Z');
+    expect(await flushCanvasBeforeClose()).toBe(true);
     expect(canvasApi.saveCanvas).toHaveBeenCalledTimes(2);
   });
 

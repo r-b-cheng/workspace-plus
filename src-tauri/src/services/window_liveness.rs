@@ -276,8 +276,8 @@ fn spawn_watchdog(handle: AppHandle) {
     let result = thread::Builder::new()
         .name("wh-win-watchdog".into())
         .spawn(move || loop {
-            run_watchdog_tick(&handle);
             thread::sleep(WATCHDOG_INTERVAL);
+            run_watchdog_tick(&handle);
         });
     if let Err(err) = result {
         tracing::warn!(error = %err, "window liveness watchdog failed to start");
@@ -366,6 +366,49 @@ struct LivenessSnapshot {
 }
 
 impl AppService {
+    /// Verify ownership before the first app list is returned. A window ID can
+    /// be reused after a reboot, including by another task's application.
+    pub(super) fn restore_window_status(&self) -> Result<(), AppError> {
+        let mut conn = self.lock_db()?;
+        let ids = storage::workspace_app_restore_ids(&conn)?;
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let desktop = self.adapter.list_windows(&Default::default()).unwrap_or_default();
+        let live: HashMap<_, _> = desktop.iter()
+            .map(|window| (window.native_window_id.as_str(), window))
+            .collect();
+        let tx = conn.transaction()?;
+        let now = now_utc();
+        for id in ids {
+            for row in storage::native_window_list_running_rows(&tx, &id)? {
+                let verified = live.get(row.external_window_id.as_str()).is_some_and(|window| {
+                    row.process_id.is_some() && row.process_id == window.process_id.map(i64::from)
+                        && row.process_path.is_some() && row.process_path == window.process_path
+                });
+                if !verified {
+                    storage::native_window_mark_closed(&tx, &row.id, &now)?;
+                }
+            }
+            if let Some(app) = storage::workspace_app_get(&tx, &id)? {
+                super::reconcile_workspace_app_window_status(
+                    &tx, &id, app.last_window_id.as_deref(), &app.status, &now,
+                )?;
+            }
+        }
+        tx.commit()?;
+        let Some(active) = storage::settings_get(&conn, ACTIVE_WORKSPACE_KEY)? else {
+            return Ok(());
+        };
+        let active_ids = storage::workspace_app_list_liveness_ids(&conn, &active)?;
+        drop(conn);
+        // Discover new matches only for the active task, reusing the same scan.
+        for id in active_ids {
+            self.sync_workspace_app_windows_from_desktop(&id, &desktop)?;
+        }
+        Ok(())
+    }
+
     pub fn set_window_change_sink(&self, sink: Arc<dyn WindowChangeSink>) {
         if let Ok(mut guard) = self.window_change_sink.lock() {
             *guard = Some(sink);

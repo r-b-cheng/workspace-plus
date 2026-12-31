@@ -144,6 +144,22 @@ function markDirty(set: (partial: Partial<CanvasStoreData>) => void) {
   set({ dirty: true });
 }
 
+// A native close can arrive before the save debounce, or during an asset write.
+// Recheck after each await since another edit may have arrived in the meantime.
+export async function flushCanvasBeforeClose(): Promise<boolean> {
+  const state = useCanvasStore.getState;
+  while (pendingImageImports > 0 || state().dirty) {
+    if (pendingImageImports > 0) {
+      await new Promise<void>((resolve) => imageImportWaiters.push(resolve));
+      continue;
+    }
+    if (!hasHydratedCanvas(state())) return false;
+    await state().flushSave();
+    if (state().saveStatus === 'save-failed') return false;
+  }
+  return true;
+}
+
 // The outgoing canvas can still be flushed while a workspace switch blocks edits.
 function hasHydratedCanvas(state: CanvasStoreData): state is CanvasStoreData & { workspaceId: string } {
   return Boolean(state.workspaceId) && state.workspaceId === state.hydratedWorkspaceId;

@@ -78,6 +78,15 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("failed to build Workspace Hub")
         .run(|_app, _event| {
+            // Route macOS Quit through the same pending-save check as window close.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::ExitRequested { code: None, ref api, .. } = _event {
+                if let Some(main) = _app.get_webview_window("main") {
+                    if main.close().is_ok() {
+                        api.prevent_exit();
+                    }
+                }
+            }
             #[cfg(target_os = "macos")]
             if matches!(_event, tauri::RunEvent::Reopen { .. }) {
                 if let Err(error) = menu_search::reopen(_app) {
