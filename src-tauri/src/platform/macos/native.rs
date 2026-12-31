@@ -436,13 +436,18 @@ fn raise_window(key: &MacosWindowKey, title: &str) -> Result<FocusWindowResult, 
         Some(running.localizedName()?.to_string())
     });
     let restored = raise_named_ax_window(app.as_ptr(), title, app_name.as_deref())?;
+    if restored.is_none() && !list_top_level_windows()?.iter().any(|window| {
+        decode_macos_window_id(&window.native_window_id).as_ref() == Some(key)
+    }) {
+        return Err(closed_window_error());
+    }
     let frontmost = cf_string("AXFrontmost").ok_or_else(|| {
         PlatformError::internal("failed to allocate accessibility attribute")
     })?;
     ax_success(unsafe {
         AXUIElementSetAttributeValue(app.as_ptr(), frontmost.as_ptr(), kCFBooleanTrue)
     })?;
-    Ok(FocusWindowResult { focused: true, restored })
+    Ok(FocusWindowResult { focused: true, restored: restored.unwrap_or(false) })
 }
 
 // Chrome appends " - Google Chrome" and sometimes " (Incognito)" to
@@ -481,7 +486,7 @@ fn select_ax_window(titles: &[Option<String>], title: &str, app_name: Option<&st
     }
 }
 
-fn raise_named_ax_window(app: CfTypeRef, title: &str, app_name: Option<&str>) -> Result<bool, PlatformError> {
+fn raise_named_ax_window(app: CfTypeRef, title: &str, app_name: Option<&str>) -> Result<Option<bool>, PlatformError> {
     let attribute = |name| cf_string(name).ok_or_else(|| {
         PlatformError::internal("failed to allocate accessibility attribute")
     });
@@ -517,7 +522,7 @@ fn raise_named_ax_window(app: CfTypeRef, title: &str, app_name: Option<&str>) ->
         candidates.push(element);
     }
     let Some(chosen) = select_ax_window(&titles, title, app_name) else {
-        return Ok(false);
+        return Ok(None);
     };
     let element = candidates[chosen];
     let mut minimized_value: CfTypeRef = ptr::null();
@@ -536,7 +541,7 @@ fn raise_named_ax_window(app: CfTypeRef, title: &str, app_name: Option<&str>) ->
         error => { ax_success(error)?; false },
     };
     ax_success(unsafe { AXUIElementPerformAction(element, raise_action.as_ptr()) })?;
-    Ok(restored)
+    Ok(Some(restored))
 }
 
 #[cfg(test)]
