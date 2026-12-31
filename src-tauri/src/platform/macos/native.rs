@@ -427,6 +427,13 @@ fn ax_success(code: i32) -> Result<(), PlatformError> {
     }
 }
 
+fn ax_raise_success(code: i32) -> Result<(), PlatformError> {
+    match code {
+        K_AX_ERROR_SUCCESS | -25205 => Ok(()),
+        _ => ax_success(code),
+    }
+}
+
 fn raise_window(key: &MacosWindowKey, title: &str) -> Result<FocusWindowResult, PlatformError> {
     let app = OwnedCf::from_create(unsafe { AXUIElementCreateApplication(key.process_id as i32) })
         .ok_or_else(closed_window_error)?;
@@ -435,18 +442,18 @@ fn raise_window(key: &MacosWindowKey, title: &str) -> Result<FocusWindowResult, 
             NSRunningApplication::runningApplicationWithProcessIdentifier(key.process_id as i32)?;
         Some(running.localizedName()?.to_string())
     });
-    let restored = raise_named_ax_window(app.as_ptr(), title, app_name.as_deref())?;
-    if restored.is_none() && !list_top_level_windows()?.iter().any(|window| {
-        decode_macos_window_id(&window.native_window_id).as_ref() == Some(key)
-    }) {
-        return Err(closed_window_error());
-    }
     let frontmost = cf_string("AXFrontmost").ok_or_else(|| {
         PlatformError::internal("failed to allocate accessibility attribute")
     })?;
     ax_success(unsafe {
         AXUIElementSetAttributeValue(app.as_ptr(), frontmost.as_ptr(), kCFBooleanTrue)
     })?;
+    let restored = raise_named_ax_window(app.as_ptr(), title, app_name.as_deref())?;
+    if restored.is_none() && !list_top_level_windows()?.iter().any(|window| {
+        decode_macos_window_id(&window.native_window_id).as_ref() == Some(key)
+    }) {
+        return Err(closed_window_error());
+    }
     Ok(FocusWindowResult { focused: true, restored: restored.unwrap_or(false) })
 }
 
@@ -540,7 +547,7 @@ fn raise_named_ax_window(app: CfTypeRef, title: &str, app_name: Option<&str>) ->
         K_AX_ERROR_SUCCESS | -25205 | -25212 => false,
         error => { ax_success(error)?; false },
     };
-    ax_success(unsafe { AXUIElementPerformAction(element, raise_action.as_ptr()) })?;
+    ax_raise_success(unsafe { AXUIElementPerformAction(element, raise_action.as_ptr()) })?;
     Ok(Some(restored))
 }
 
@@ -571,6 +578,14 @@ mod tests {
         for code in [-25200, -25205, -25211] {
             assert_eq!(ax_success(code).unwrap_err().code.as_str(), "FocusDenied");
         }
+    }
+
+    #[test]
+    fn unsupported_raise_action_keeps_successful_app_activation() {
+        assert!(ax_raise_success(0).is_ok());
+        assert!(ax_raise_success(-25205).is_ok());
+        assert_eq!(ax_raise_success(-25211).unwrap_err().code.as_str(), "FocusDenied");
+        assert_eq!(ax_raise_success(-25200).unwrap_err().code.as_str(), "FocusDenied");
     }
 
     #[test]
