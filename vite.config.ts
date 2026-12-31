@@ -8,6 +8,14 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      input: {
+        main: path.resolve(rootDir, 'index.html'),
+        search: path.resolve(rootDir, 'search.html'),
+      },
+    },
+  },
   resolve: {
     alias: {
       '@': path.resolve(rootDir, './src'),
