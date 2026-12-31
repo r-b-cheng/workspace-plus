@@ -7,6 +7,7 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyEv
 import type { CanvasDrawingTool } from '@/lib/types';
 import { isTypingTarget } from '../clipboard-images';
 import { useCanvasStore } from '../store/canvas-store';
+import { ExcalidrawFiles } from './excalidraw-files';
 
 type ToolbarProps = {
   disabled: boolean;
@@ -33,7 +34,8 @@ export function StudioToolbar({
 }: ToolbarProps) {
   const tool = useCanvasStore((state) => state.drawingTool);
   const setTool = useCanvasStore((state) => state.setDrawingTool);
-  const [menu, setMenu] = useState<'more' | 'shapes' | null>(null);
+  const workspaceId = useCanvasStore(state => disabled ? null : state.workspaceId);
+  const [menu, setMenu] = useState<'more' | 'shapes' | 'files' | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -175,6 +177,18 @@ export function StudioToolbar({
         </Fragment>
       ))}
       <i />
+      <ExcalidrawFiles
+        key={workspaceId}
+        workspaceId={workspaceId}
+        open={menu === 'files' && !!workspaceId}
+        onToggle={() => setMenu(menu === 'files' ? null : 'files')}
+        onClose={closeMenu}
+        onMenuKey={onMenuKey}
+        onImported={() => {
+          onHand(false);
+          onFit();
+        }}
+      />
       <button
         type="button"
         aria-label="白板更多操作"
@@ -200,7 +214,7 @@ export function StudioToolbar({
           if (files.length) onImages(files);
         }}
       />
-      {menu && !disabled && (
+      {menu && menu !== 'files' && !disabled && (
         <div
           className="studio-menu studio-glass"
           role="menu"

@@ -68,6 +68,7 @@ pub fn run() {
             commands::canvas::read_canvas_asset,
             commands::canvas::upsert_canvas_node,
             commands::canvas::delete_canvas_node,
+            commands::excalidraw::save_excalidraw_file,
             commands::settings::get_app_settings,
             commands::settings::update_app_settings,
             #[cfg(target_os = "macos")]

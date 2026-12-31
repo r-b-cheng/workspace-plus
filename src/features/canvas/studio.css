@@ -300,7 +300,7 @@
   .studio-empty { flex-direction: column; }
 }
 
-@container studio (max-width: 290px) {
+@container studio (max-width: 320px) {
   .studio-toolbar { width: 94%; flex-wrap: wrap; border-radius: 18px; justify-content: center; }
   .studio-zoom { bottom: 104px; }
 }
