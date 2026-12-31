@@ -1,5 +1,6 @@
 import { DEFAULT_SCENE_FONT_SIZE } from '@/features/canvas/scene';
-import type { CanvasSceneElement } from '@/lib/types';
+import type { CanvasFontFamily, CanvasSceneElement } from '@/lib/types';
+import { drawingTextLayout } from './drawing-text';
 
 export const MIN_SHAPE_SIZE = 4;
 export const MIN_TEXT_FONT_SIZE = 10;
@@ -44,9 +45,6 @@ export type Point = { x: number; y: number };
 const BOX_HANDLES: BoxHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const CORNER_HANDLES: BoxHandle[] = ['nw', 'ne', 'se', 'sw'];
 
-const TEXT_WIDTH_EM = 0.6;
-const TEXT_HEIGHT_EM = 1.2;
-
 function isBoxHandle(handle: string): handle is BoxHandle {
   return (BOX_HANDLES as string[]).includes(handle);
 }
@@ -59,13 +57,10 @@ export function handleWorldSize(zoom: number): number {
   return HANDLE_SCREEN_PX / Math.max(zoom, 0.001);
 }
 
-/** Approximate text box for selection chrome and font-size handles. */
-export function estimateTextSize(text: string, fontSize: number): { width: number; height: number } {
+export function estimateTextSize(text: string, fontSize: number, fontFamily?: CanvasFontFamily) {
   const size = fontSize > 0 ? fontSize : DEFAULT_SCENE_FONT_SIZE;
-  return {
-    width: Math.max(size, text.length * size * TEXT_WIDTH_EM),
-    height: size * TEXT_HEIGHT_EM,
-  };
+  const { width, height } = drawingTextLayout({ text, fontSize: size, fontFamily });
+  return { width, height };
 }
 
 export function boundingBox(element: CanvasSceneElement): BoundingBox {
@@ -96,7 +91,7 @@ export function boundingBox(element: CanvasSceneElement): BoundingBox {
     }
     return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
   }
-  const size = estimateTextSize(element.text, element.fontSize ?? DEFAULT_SCENE_FONT_SIZE);
+  const size = estimateTextSize(element.text, element.fontSize ?? DEFAULT_SCENE_FONT_SIZE, element.fontFamily);
   return { x: element.x, y: element.y, width: size.width, height: size.height };
 }
 
@@ -415,7 +410,7 @@ function resizeText(
   const origin = distance(start, anchor) || 1;
   const scale = distance(pointer, anchor) / origin;
   const nextFontSize = Math.max(MIN_TEXT_FONT_SIZE, fontSize * scale);
-  const nextSize = estimateTextSize(element.text, nextFontSize);
+  const nextSize = estimateTextSize(element.text, nextFontSize, element.fontFamily);
   let x = element.x;
   let y = element.y;
   if (handle === 'nw' || handle === 'sw') {

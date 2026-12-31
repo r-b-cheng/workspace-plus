@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -40,11 +41,14 @@ import {
 } from '@/features/canvas/scene-transform';
 import { useCanvasStore } from '@/features/canvas/store/canvas-store';
 import type { CanvasSceneElement, CanvasSceneTextElement } from '@/lib/types';
+import { applyDrawingStyle, readDrawingStyle, saveDrawingStyle, type DrawingStyle } from '../drawing-style';
+import { drawingTextLayout, textCaretAt } from '../drawing-text';
+import { DrawingStyleBar } from './drawing-style-bar';
+import { DrawingTextEditor, type TextDraft } from './drawing-text-editor';
 
 const PATH_POINT_GAP = 2;
 const CANVAS_MIN_ZOOM = 0.35;
 const CANVAS_MAX_ZOOM = 2;
-const TEXT_BLUR_GUARD_MS = 300;
 
 function canvasInk(element: { type: string; color?: string }): string {
   const color = inkColor(element);
@@ -60,14 +64,6 @@ type PathDraft = { type: 'path'; points: [number, number][] };
 type SegmentDraft = { type: 'arrow' | 'line'; x1: number; y1: number; x2: number; y2: number };
 type BoxDraft = { type: 'rect' | 'ellipse'; x1: number; y1: number; x2: number; y2: number };
 type Draft = PathDraft | SegmentDraft | BoxDraft;
-type TextDraft = {
-  x: number;
-  y: number;
-  id?: string;
-  text?: string;
-  fontSize?: number;
-  color?: string;
-};
 
 type TransformSession = {
   pointerId: number;
@@ -121,11 +117,11 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
   const panRef = useRef<{ lastX: number; lastY: number } | null>(null);
   const transformRef = useRef<TransformSession | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [style, setStyle] = useState(readDrawingStyle);
   const [textDraft, setTextDraft] = useState<TextDraft | null>(null);
   const [transformKind, setTransformKind] = useState<'move' | 'resize' | null>(null);
   const [transformActive, setTransformActive] = useState(false);
-  const textInputRef = useRef<HTMLInputElement>(null);
-  const ignoreBlurUntilRef = useRef(0);
+  const textHit = useRef<{ id: string; caret: number } | null>(null);
   const drawing = drawingTool !== 'select';
 
   const flowPoint = useCallback(
@@ -136,14 +132,17 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     [screenToFlowPosition],
   );
 
-  const openTextDraft = useCallback((x: number, y: number, existing?: CanvasSceneTextElement) => {
-    ignoreBlurUntilRef.current = Date.now() + TEXT_BLUR_GUARD_MS;
-    setTextDraft(
-      existing
-        ? { x: existing.x, y: existing.y, id: existing.id, text: existing.text, fontSize: existing.fontSize, color: existing.color }
-        : { x, y },
-    );
-  }, []);
+  const openTextDraft = useCallback((x: number, y: number, existing?: CanvasSceneTextElement, caret?: number) => {
+    const element: CanvasSceneTextElement = existing ?? {
+      id: cryptoRandomId(), type: 'text', x, y, text: '',
+      color: style.color ?? DEFAULT_SCENE_INK_COLOR,
+      fontFamily: style.fontFamily ?? 'sans',
+      fontSize: style.fontSize ?? DEFAULT_SCENE_FONT_SIZE,
+    };
+    textHit.current = null;
+    setDrawingTool('select');
+    setTextDraft({ element, caret: caret ?? element.text.length });
+  }, [setDrawingTool, style]);
 
   useImperativeHandle(ref, () => ({ openTextDraft }), [openTextDraft]);
 
@@ -152,11 +151,24 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     setTextDraft(null);
   }, []);
 
+  const rememberStyle = useCallback((patch: DrawingStyle) => {
+    const next = { ...style, ...patch };
+    setStyle(next);
+    saveDrawingStyle(next);
+  }, [style]);
+
   const clearTransform = useCallback(() => {
+    const session = transformRef.current;
+    if (session?.kind === 'resize' && session.snapshot.type === 'text') {
+      const current = useCanvasStore.getState().scene.elements.find((item) => item.id === session.elementId);
+      if (current?.type === 'text' && current.fontSize && current.fontSize !== session.snapshot.fontSize) {
+        rememberStyle({ fontSize: current.fontSize });
+      }
+    }
     transformRef.current = null;
     setTransformKind(null);
     setTransformActive(false);
-  }, []);
+  }, [rememberStyle]);
 
   useEffect(() => {
     if (drawingTool !== 'text' && drawingTool !== 'select') {
@@ -168,45 +180,36 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
   }, [drawingTool]);
 
   useEffect(() => {
-    if (!textDraft) {
-      return;
+    if (selectedElementIds.length !== 1 || selectedElementIds[0] !== textHit.current?.id) {
+      textHit.current = null;
     }
-    ignoreBlurUntilRef.current = Date.now() + TEXT_BLUR_GUARD_MS;
-    const frame = requestAnimationFrame(() => {
-      textInputRef.current?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [textDraft]);
+  }, [selectedElementIds]);
 
-  const commitText = useCallback(() => {
-    const pending = textDraft;
-    const text = textInputRef.current?.value.trim() ?? '';
-    if (!pending || !text) {
-      setTextDraft(null);
-      return;
-    }
+  function finishText(text: string, returnFocus: boolean) {
+    if (!textDraft) return;
+    const { element } = textDraft;
+    if (text) onSelectElements([element.id]);
     setTextDraft(null);
-    upsertSceneElements([
-      {
-        id: pending.id ?? cryptoRandomId(),
-        type: 'text',
-        x: pending.x,
-        y: pending.y,
-        text,
-        fontSize: pending.fontSize ?? DEFAULT_SCENE_FONT_SIZE,
-        color: pending.color ?? DEFAULT_SCENE_INK_COLOR,
-      },
-    ]);
-    setDrawingTool('select');
-  }, [setDrawingTool, textDraft, upsertSceneElements]);
+    if (returnFocus) svgRef.current?.focus({ preventScroll: true });
+  }
 
-  const onTextBlur = useCallback(() => {
-    if (Date.now() < ignoreBlurUntilRef.current) {
-      requestAnimationFrame(() => textInputRef.current?.focus());
-      return;
+  useEffect(() => {
+    function editSelectedText(event: KeyboardEvent) {
+      if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.repeat ||
+          event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || drawing || textDraft) return;
+      if (event.target instanceof Element && event.target !== document.body &&
+          !svgRef.current?.contains(event.target) && event.target !== svgRef.current?.closest('.workspace-canvas')) return;
+      const { scene, selectedElementIds } = useCanvasStore.getState();
+      if (selectedElementIds.length !== 1) return;
+      const element = scene.elements.find((item) => item.id === selectedElementIds[0]);
+      if (element?.type !== 'text') return;
+      event.preventDefault();
+      const hit = textHit.current;
+      openTextDraft(element.x, element.y, element, hit?.id === element.id ? hit.caret : undefined);
     }
-    commitText();
-  }, [commitText]);
+    window.addEventListener('keydown', editSelectedText);
+    return () => window.removeEventListener('keydown', editSelectedText);
+  }, [drawing, openTextDraft, textDraft]);
 
   const applyTransform = useCallback(
     (event: PointerEvent) => {
@@ -234,8 +237,14 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
         return;
       }
       if (session.kind === 'resize' && session.handle && session.handle !== 'start' && session.handle !== 'end') {
+        const pointer = { x, y };
+        if (session.snapshot.type === 'text') {
+          const corner = handlePosition(session.snapshot, session.handle);
+          pointer.x += corner.x - session.originFlow[0];
+          pointer.y += corner.y - session.originFlow[1];
+        }
         upsertSceneElements([
-          resizeElement(session.snapshot, session.handle, { x, y }, { keepAspect: event.shiftKey, zoom: viewport.zoom }),
+          resizeElement(session.snapshot, session.handle, pointer, { keepAspect: event.shiftKey, zoom: viewport.zoom }),
         ]);
       }
     },
@@ -357,7 +366,12 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
         originFlow: [x, y],
         originClient: [event.clientX, event.clientY],
       };
-      svgRef.current?.setPointerCapture(event.pointerId);
+      // Capture on the text itself so click/dblclick keep their original target.
+      if (session.snapshot.type === 'text' && session.kind === 'move') {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } else {
+        svgRef.current?.setPointerCapture(event.pointerId);
+      }
       setTransformActive(true);
       if (session.kind !== 'move') {
         setTransformKind('resize');
@@ -464,7 +478,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     const created = elementFromDraft(nextDraft);
     setDraft(null);
     if (created) {
-      upsertSceneElements([created]);
+      upsertSceneElements([applyDrawingStyle(created, style)]);
     }
   };
 
@@ -478,6 +492,10 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     const element = useCanvasStore.getState().scene.elements.find((item) => item.id === id);
     if (!element) {
       return;
+    }
+    if (element.type === 'text') {
+      svgRef.current?.focus({ preventScroll: true });
+      textHit.current = { id, caret: textCaretAt(element, flowPoint(event)) };
     }
     onSelectElements([id]);
     beginTransform(event, {
@@ -521,18 +539,27 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     }
     event.preventDefault();
     event.stopPropagation();
-    openTextDraft(element.x, element.y, element);
+    openTextDraft(element.x, element.y, element, textCaretAt(element, flowPoint(event)));
   };
 
-  const preview = draft ? elementFromDraft(draft, 'draft-preview') : null;
+  const previewShape = draft ? elementFromDraft(draft, 'draft-preview') : null;
+  const preview = previewShape ? applyDrawingStyle(previewShape, style) : null;
   const canvasHost = svgRef.current?.closest('[data-testid="workspace-canvas"]');
   const selectedId = selectedElementIds[0];
   const selectedElement = selectedId ? scene.elements.find((element) => element.id === selectedId) : undefined;
+  const selectedIds = new Set(selectedElementIds);
+  const selection = selectedElement ? scene.elements.filter((item) => selectedIds.has(item.id)) : [];
+
+  function changeStyle(patch: DrawingStyle) {
+    upsertSceneElements(selection.map((element) => applyDrawingStyle(element, patch)));
+    rememberStyle(patch);
+  }
 
   return (
     <>
       <svg
         ref={svgRef}
+        tabIndex={-1}
         className="canvas-drawing-layer"
         data-testid="canvas-drawing-layer"
         data-drawing={drawing ? 'true' : 'false'}
@@ -557,13 +584,14 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
           {preview?.type === 'arrow' ? <ArrowMarker id={preview.id} color={canvasInk(preview)} /> : null}
         </defs>
         <g transform={`translate(${viewport.x},${viewport.y}) scale(${viewport.zoom})`}>
-          {scene.elements.map((element) => (
+          {scene.elements.map((element) => element.id === textDraft?.element.id ? null : (
             <SceneElementShape
               key={element.id}
               element={element}
-              selected={selectedElementIds.includes(element.id)}
+              selected={selectedIds.has(element.id)}
               drawing={drawing}
               grabbing={transformKind === 'move' && transformRef.current?.elementId === element.id}
+              onSelectElements={onSelectElements}
               onPointerDown={onElementPointerDown}
               onDoubleClick={onElementDoubleClick}
             />
@@ -578,9 +606,14 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
               onDoubleClick={() => undefined}
             />
           ) : draft?.type === 'path' && draft.points[0] ? (
-            <circle cx={draft.points[0][0]} cy={draft.points[0][1]} r={2} fill={DEFAULT_SCENE_COLOR} pointerEvents="none" />
+            <circle
+              cx={draft.points[0][0]} cy={draft.points[0][1]}
+              r={(style.strokeWidth ?? DEFAULT_SCENE_STROKE_WIDTH) / 2}
+              fill={style.color ?? DEFAULT_SCENE_COLOR}
+              pointerEvents="none"
+            />
           ) : null}
-          {selectedElement && !drawing ? (
+          {selectedElement && !drawing && !textDraft ? (
             <SelectionChrome
               element={selectedElement}
               zoom={viewport.zoom}
@@ -589,34 +622,27 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
           ) : null}
         </g>
       </svg>
+      {!drawing && !textDraft && !transformKind && selectedElement && (
+        <DrawingStyleBar
+          selection={selection}
+          avoidTop={selectedElement.type === 'text' && selectedElement.y * viewport.zoom + viewport.y < 68}
+          onChange={changeStyle}
+        />
+      )}
       {textDraft && canvasHost instanceof HTMLElement
         ? createPortal(
-            <input
-              ref={textInputRef}
-              key={textDraft.id ?? `${textDraft.x}:${textDraft.y}`}
-              data-testid="canvas-drawing-text-input"
-              className="canvas-drawing-text-input"
-              style={{
-                left: textDraft.x * viewport.zoom + viewport.x,
-                top: textDraft.y * viewport.zoom + viewport.y,
+            <DrawingTextEditor
+              key={textDraft.element.id}
+              draft={textDraft}
+              viewport={viewport}
+              color={canvasInk(textDraft.element)}
+              onChange={(text) => {
+                // Keep the debounced workspace snapshot current even if the
+                // editor is unmounted by a task switch without a blur event.
+                if (text) upsertSceneElements([{ ...textDraft.element, text }]);
+                else removeSceneElements([textDraft.element.id]);
               }}
-              defaultValue={textDraft.text ?? ''}
-              onPointerDown={(event) => event.stopPropagation()}
-              onMouseDown={(event) => event.stopPropagation()}
-              onClick={(event) => event.stopPropagation()}
-              onBlur={onTextBlur}
-              onKeyDown={(event) => {
-                event.stopPropagation();
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  commitText();
-                }
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  cancelDraft();
-                  setDrawingTool('select');
-                }
-              }}
+              onFinish={finishText}
             />,
             canvasHost,
           )
@@ -691,6 +717,7 @@ function SceneElementShape({
   selected,
   drawing,
   grabbing,
+  onSelectElements,
   onPointerDown,
   onDoubleClick,
 }: {
@@ -698,9 +725,11 @@ function SceneElementShape({
   selected: boolean;
   drawing: boolean;
   grabbing: boolean;
+  onSelectElements?: DrawingLayerProps['onSelectElements'];
   onPointerDown: (event: ReactPointerEvent, id: string) => void;
   onDoubleClick: (event: ReactMouseEvent, element: CanvasSceneElement) => void;
 }) {
+  const layout = useMemo(() => element.type === 'text' ? drawingTextLayout(element) : null, [element]);
   const color = canvasInk(element);
   const strokeWidth = element.type === 'text' ? undefined : (element.strokeWidth ?? DEFAULT_SCENE_STROKE_WIDTH);
   const hitEvents =
@@ -791,17 +820,29 @@ function SceneElementShape({
       />
     );
   }
+  if (!layout) return null;
   return (
-    <text
-      x={element.x}
-      y={element.y}
-      fill={color}
-      fontSize={element.fontSize ?? DEFAULT_SCENE_FONT_SIZE}
-      dominantBaseline="hanging"
+    <g
       {...testProps}
+      tabIndex={drawing ? undefined : 0}
+      aria-label={element.text}
+      onFocus={() => onSelectElements?.([element.id])}
     >
-      {element.text}
-    </text>
+      <rect x={element.x} y={element.y} width={layout.width} height={layout.height} fill="transparent" />
+      <text
+        fill={color}
+        fontFamily={layout.family}
+        fontSize={layout.fontSize}
+        fontWeight={400}
+        dominantBaseline="central"
+        style={{ whiteSpace: 'pre', tabSize: 1 }}
+        pointerEvents="none"
+      >
+        {layout.lines.map((line, index) => (
+          <tspan key={index} x={element.x} y={element.y + (index + 0.5) * layout.lineHeight}>{line}</tspan>
+        ))}
+      </text>
+    </g>
   );
 }
 
@@ -836,6 +877,11 @@ function SelectionChrome({
       />
       {handlesFor(element).map((handle) => {
         const pos = handlePosition(element, handle);
+        // At 35% zoom the handles can otherwise cover the entire first or last glyph.
+        if (element.type === 'text') {
+          pos.x += handle.endsWith('w') ? -half : half;
+          pos.y += handle.startsWith('n') ? -half : half;
+        }
         return (
           <rect
             key={handle}

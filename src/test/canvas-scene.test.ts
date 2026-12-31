@@ -19,10 +19,30 @@ vi.mock('@/features/api/canvas-api', () => ({
 }));
 
 describe('canvas scene 规范化', () => {
-  it('空 scene 是 version 1 空数组', () => {
-    expect(emptyCanvasScene()).toEqual({ version: 1, elements: [] });
-    expect(normalizeCanvasScene(undefined)).toEqual({ version: 1, elements: [] });
-    expect(normalizeCanvasScene({ version: 9, elements: [] })).toEqual({ version: 1, elements: [] });
+  it('空 scene 是 version 2 空数组', () => {
+    expect(emptyCanvasScene()).toEqual({ version: 2, elements: [] });
+    expect(normalizeCanvasScene(undefined)).toEqual(emptyCanvasScene());
+    expect(normalizeCanvasScene({ version: 9, elements: [] })).toEqual(emptyCanvasScene());
+  });
+
+  it('升级旧文字，保留空白与已知样式，缺失或非法字体回退为系统无衬线', () => {
+    const label = { type: 'text', x: -50, y: 40, text: ' 首行\n\n末行 ', color: '#135790', fontSize: 20 };
+    const migrated = normalizeCanvasScene({
+      version: 1,
+      elements: [
+        { id: 'old', ...label },
+        { id: 'invalid', ...label, fontFamily: 'Unavailable Font' },
+        { id: 'serif', ...label, fontFamily: 'serif' },
+        { id: 'mono', ...label, fontFamily: 'mono' },
+      ],
+    });
+    expect(migrated.elements).toEqual([
+      { id: 'old', ...label, fontFamily: 'sans' },
+      { id: 'invalid', ...label, fontFamily: 'sans' },
+      { id: 'serif', ...label, fontFamily: 'serif' },
+      { id: 'mono', ...label, fontFamily: 'mono' },
+    ]);
+    expect(normalizeCanvasScene(JSON.parse(JSON.stringify(migrated)))).toEqual(migrated);
   });
 
   it('丢掉 selected / dragging，并丢弃非法 type', () => {
@@ -48,7 +68,7 @@ describe('canvas scene 规范化', () => {
       ],
     });
 
-    expect(scene.version).toBe(1);
+    expect(scene.version).toBe(2);
     expect(scene.elements).toHaveLength(1);
     expect(scene.elements[0]).toEqual({
       id: 'el-1',
@@ -83,7 +103,7 @@ describe('canvas scene 规范化', () => {
     });
 
     expect(scene).toEqual({
-      version: 1,
+      version: 2,
       elements: [
         {
           id: 'el-line',
@@ -150,14 +170,14 @@ describe('canvas store scene 隔离与保存', () => {
     expect(useCanvasStore.getState().workspaceId).toBe('ws-b');
     expect(useCanvasStore.getState().scene.elements).toEqual([]);
     await loadB;
-    expect(useCanvasStore.getState().scene).toEqual({ version: 1, elements: [] });
+    expect(useCanvasStore.getState().scene).toEqual(emptyCanvasScene());
     expect(useCanvasStore.getState().scene.elements.some((element) => element.id === 'el-a')).toBe(false);
   });
 
   it('upsertSceneElements 后 flushSave 带上规范化 scene，不含 selected', async () => {
     vi.mocked(canvasApi.getCanvas).mockResolvedValue(mockCanvas({ workspaceId: 'ws-1' }));
     const savedScene: CanvasScene = {
-      version: 1,
+      version: 2,
       elements: [
         {
           id: 'el-1',

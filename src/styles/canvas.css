@@ -32,15 +32,19 @@
 
 .canvas-drawing-text-input {
   position: absolute;
-  z-index: 6;
-  min-width: 72px;
-  border: 1px solid #176bff;
-  border-radius: 4px;
-  background: #fff;
-  padding: 2px 6px;
-  font-size: 16px;
-  color: #172033;
-  outline: none;
+  z-index: 11;
+  transform-origin: top left;
+  min-width: 4em;
+  padding: 0;
+  border: none;
+  outline: 1px solid var(--studio-blue);
+  outline-offset: 3px;
+  background: var(--card);
+  overflow: hidden;
+  resize: none;
+  white-space: pre;
+  tab-size: 1;
+  font-weight: 400;
 }
 
 .canvas-markdown-preview {

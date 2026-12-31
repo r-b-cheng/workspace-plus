@@ -9,7 +9,7 @@ import type {
   CanvasSceneTextElement,
 } from '@/lib/types';
 
-export const CANVAS_SCENE_VERSION = 1;
+export const CANVAS_SCENE_VERSION = 2;
 export const DEFAULT_SCENE_COLOR = '#176bff';
 export const DEFAULT_SCENE_INK_COLOR = '#172033';
 export const DEFAULT_SCENE_STROKE_WIDTH = 2;
@@ -169,6 +169,7 @@ export function normalizeCanvasSceneElement(value: unknown): CanvasSceneElement 
       x: record.x,
       y: record.y,
       text: record.text,
+      fontFamily: record.fontFamily === 'serif' || record.fontFamily === 'mono' ? record.fontFamily : 'sans',
     };
     if (color) {
       element.color = color;

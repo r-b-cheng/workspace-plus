@@ -95,6 +95,58 @@
   fill: currentColor;
 }
 
+.drawing-style-bar {
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 16px);
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 5px 9px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawing-style-bar label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 5px;
+  color: var(--muted-foreground);
+}
+
+.drawing-style-bar[data-avoid-top=true] {
+  top: auto;
+  bottom: 140px;
+}
+
+.drawing-style-bar select {
+  height: 28px;
+  padding-inline: 3px;
+  color: var(--foreground);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.drawing-style-bar input[type=color] {
+  width: 25px;
+  height: 25px;
+  padding: 2px;
+  border: 1px solid var(--studio-edge);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.drawing-style-bar input::-webkit-color-swatch-wrapper { padding: 0; }
+.drawing-style-bar input::-webkit-color-swatch { border: 0; border-radius: 5px; }
+.drawing-style-bar button { width: 28px; height: 28px; }
+.drawing-style-bar button[aria-pressed=true], .drawing-style-bar select:hover {
+  color: var(--studio-blue);
+  background: color-mix(in srgb, var(--studio-blue) 10%, transparent);
+}
+
 .studio-menu {
   bottom: calc(100% + 10px);
   right: 0;

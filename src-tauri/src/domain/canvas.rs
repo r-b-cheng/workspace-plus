@@ -28,9 +28,11 @@ impl Default for CanvasScene {
 }
 
 impl CanvasScene {
+    pub const VERSION: u32 = 2;
+
     pub fn empty() -> Self {
         Self {
-            version: 1,
+            version: Self::VERSION,
             elements: Vec::new(),
         }
     }
@@ -41,7 +43,7 @@ impl CanvasScene {
 
     pub fn from_elements(elements: Vec<CanvasSceneElement>) -> Self {
         Self {
-            version: 1,
+            version: Self::VERSION,
             elements: elements
                 .into_iter()
                 .filter(CanvasSceneElement::is_persistable)
@@ -177,8 +179,31 @@ pub struct CanvasSceneTextElement {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_size: Option<f64>,
+    #[serde(default)]
+    pub font_family: CanvasFontFamily,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum CanvasFontFamily {
+    #[default]
+    Sans,
+    Serif,
+    Mono,
+}
+
+// A bad font preference must never cause from_json_value to discard the text.
+impl<'de> Deserialize<'de> for CanvasFontFamily {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("serif") => Self::Serif,
+            Some("mono") => Self::Mono,
+            _ => Self::Sans,
+        })
+    }
 }
 
 fn finite_point(point: &[f64; 2]) -> bool {
@@ -357,7 +382,7 @@ mod tests {
             ]
         }"##;
         let scene = CanvasScene::from_json_str(raw);
-        assert_eq!(scene.version, 1);
+        assert_eq!(scene.version, CanvasScene::VERSION);
         assert_eq!(scene.elements.len(), 1);
         let json = serde_json::to_string(&scene).unwrap();
         assert!(json.contains("\"type\":\"path\""));
@@ -395,7 +420,7 @@ mod tests {
             ]
         }"##;
         let scene = CanvasScene::from_json_str(raw);
-        assert_eq!(scene.version, 1);
+        assert_eq!(scene.version, CanvasScene::VERSION);
         assert_eq!(scene.elements.len(), 1);
         assert_eq!(
             scene.elements[0],
