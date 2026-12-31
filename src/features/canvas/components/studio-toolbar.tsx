@@ -1,0 +1,227 @@
+import {
+  ArrowUpRight, Circle, EllipsisVertical, FilePlus2, Focus, Hand, ImagePlus, LayoutGrid,
+  ListChecks, Maximize, Minus, MousePointer2, Pencil, Shapes, Square, StickyNote, Type, Undo2,
+} from 'lucide-react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyEvent } from 'react';
+
+import type { CanvasDrawingTool } from '@/lib/types';
+import { isTypingTarget } from '../clipboard-images';
+import { useCanvasStore } from '../store/canvas-store';
+
+type ToolbarProps = {
+  disabled: boolean;
+  count: number;
+  canUndo: boolean;
+  hand: boolean;
+  onHand: (hand: boolean) => void;
+  onCreate: (kind: 'sticky' | 'todo' | 'markdown') => void;
+  onImages: (files: File[]) => void;
+  onLayout: (undo: boolean) => void;
+  onReset: () => void;
+  onFit: () => void;
+};
+
+const shapes = [
+  ['arrow', '箭头', ArrowUpRight],
+  ['line', '直线', Minus],
+  ['rect', '矩形', Square],
+  ['ellipse', '椭圆', Circle],
+] as const;
+
+export function StudioToolbar({
+  disabled, count, canUndo, hand, onHand, onCreate, onImages, onLayout, onReset, onFit,
+}: ToolbarProps) {
+  const tool = useCanvasStore((state) => state.drawingTool);
+  const setTool = useCanvasStore((state) => state.setDrawingTool);
+  const [menu, setMenu] = useState<'more' | 'shapes' | null>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  function choose(next: CanvasDrawingTool | 'hand') {
+    onHand(next === 'hand');
+    setTool(next === 'hand' ? 'select' : next);
+  }
+
+  function closeMenu() {
+    toolbar.current?.querySelector<HTMLButtonElement>('[aria-expanded=true]')?.focus();
+    setMenu(null);
+  }
+
+  useEffect(() => {
+    if (!menu) return;
+    const root = toolbar.current;
+    root?.querySelector<HTMLButtonElement>('[role=menuitem]:enabled')?.focus();
+    function dismiss(event: Event) {
+      if (!root?.contains(event.target as Node)) setMenu(null);
+    }
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [menu]);
+
+  useEffect(() => {
+    if (disabled) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey ||
+          isTypingTarget(event.target) || document.querySelector('[role=dialog], [role=alertdialog], dialog[open], .react-flow__node.dragging')) return;
+      const key = event.key.toLowerCase();
+      if (event.metaKey || event.ctrlKey) {
+        if (!event.shiftKey || key !== 'k' || event.metaKey === event.ctrlKey) return;
+        event.preventDefault();
+        closeMenu();
+        onLayout(false);
+        return;
+      }
+      if (event.shiftKey) return;
+      if (key === '0') {
+        closeMenu();
+        onReset();
+      } else if (menu) {
+        return;
+      } else if (key === 'n') {
+        onCreate('sticky');
+      } else if (key === 'v' || key === 'escape') {
+        choose('select');
+      } else if (key === 'h') {
+        choose('hand');
+      } else if (key === 'p') {
+        choose('pen');
+      } else if (key === 't') {
+        choose('text');
+      } else {
+        return;
+      }
+      event.preventDefault();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  function onMenuKey(event: ReactKeyEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const entries = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=menuitem]:enabled')];
+    const index = entries.indexOf(document.activeElement as HTMLButtonElement);
+    let next = index + (event.key === 'ArrowUp' ? -1 : 1);
+    if (event.key === 'Home') next = 0;
+    if (event.key === 'End') next = entries.length - 1;
+    entries[(next + entries.length) % entries.length]?.focus();
+  }
+
+  const active = hand ? 'hand' : tool;
+  const shape = shapes.find(([name]) => name === active);
+  const actions = [
+    { id: 'select', label: '选择', icon: MousePointer2, key: 'V', pressed: active === 'select', run: () => choose('select') },
+    { id: 'hand', label: '抓手', icon: Hand, key: 'H', pressed: hand, run: () => choose('hand') },
+    { id: 'pen', label: '画笔', icon: Pencil, key: 'P', pressed: active === 'pen', run: () => choose('pen') },
+    { id: 'sticky', label: '添加便签', icon: StickyNote, key: 'N', run: () => onCreate('sticky') },
+    { id: 'todo', label: '添加清单', icon: ListChecks, run: () => onCreate('todo') },
+    { id: 'text', label: '文本', icon: Type, key: 'T', pressed: active === 'text', run: () => choose('text') },
+    {
+      id: 'shapes', label: '形状', icon: shape?.[2] ?? Shapes, pressed: !!shape,
+      run: () => setMenu(menu === 'shapes' ? null : 'shapes'),
+    },
+    { id: 'markdown', label: '新建 Markdown', icon: FilePlus2, run: () => onCreate('markdown') },
+    { id: 'image', label: '插入图片', icon: ImagePlus, run: () => fileInput.current?.click() },
+  ];
+  return (
+    <div
+      className="studio-toolbar studio-glass"
+      role="group"
+      aria-label="画布工具"
+      data-testid="canvas-drawing-tools"
+      ref={toolbar}
+      onClick={(event) => {
+        if (!(event.target as Element).closest('[aria-haspopup]')) setMenu(null);
+      }}
+    >
+      {actions.map(({ id, label, key, icon: Icon, pressed, run }) => (
+        <Fragment key={id}>
+          {id === 'pen' && <i />}
+          <button
+            type="button"
+            disabled={disabled}
+            aria-pressed={pressed}
+            aria-label={label}
+            title={key ? `${label} (${key})` : label}
+            aria-haspopup={id === 'shapes' ? 'menu' : undefined}
+            aria-expanded={id === 'shapes' ? menu === 'shapes' : undefined}
+            data-testid={id === 'markdown' ? 'create-markdown-card-button' : `canvas-tool-${id}`}
+            onClick={run}
+          >
+            <Icon />
+          </button>
+        </Fragment>
+      ))}
+      <i />
+      <button
+        type="button"
+        aria-label="白板更多操作"
+        title="更多操作"
+        aria-haspopup="menu"
+        aria-expanded={menu === 'more'}
+        data-testid="whiteboard-more-button"
+        disabled={disabled}
+        onClick={() => setMenu(menu === 'more' ? null : 'more')}
+      >
+        <EllipsisVertical strokeWidth={3} />
+      </button>
+      <input
+        ref={fileInput}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        data-testid="whiteboard-add-image-input"
+        onChange={(event) => {
+          const files = [...(event.currentTarget.files ?? [])].filter((file) => file.type.startsWith('image/'));
+          event.currentTarget.value = '';
+          if (files.length) onImages(files);
+        }}
+      />
+      {menu && !disabled && (
+        <div
+          className="studio-menu studio-glass"
+          role="menu"
+          aria-label={menu === 'more' ? '更多操作' : '形状'}
+          onKeyDown={onMenuKey}
+          onClick={(event) => {
+            if ((event.target as Element).closest('[role=menuitem]')) closeMenu();
+          }}
+        >
+          {menu === 'more' ? (
+            <>
+              <span>当前任务 · 关联资源 {count}</span>
+              <button type="button" role="menuitem" disabled={!count} aria-keyshortcuts="Meta+Shift+K" onClick={() => onLayout(false)}>
+                <LayoutGrid />整理资源卡片<kbd aria-hidden>⇧⌘K</kbd>
+              </button>
+              <button type="button" role="menuitem" disabled={!canUndo} onClick={() => onLayout(true)}>
+                <Undo2 />撤销上次整理
+              </button>
+              <hr />
+              <span>画布视图</span>
+              <button type="button" role="menuitem" aria-keyshortcuts="0" onClick={onReset}>
+                <Focus />重置视图<kbd aria-hidden>0</kbd>
+              </button>
+              <button type="button" role="menuitem" data-testid="whiteboard-fit-view" onClick={onFit}><Maximize />适应画布</button>
+              <button type="button" role="menuitem" data-testid="whiteboard-add-image" onClick={() => fileInput.current?.click()}><ImagePlus />添加图片</button>
+            </>
+          ) : shapes.map(([name, label, Icon]) => (
+            <button key={name} type="button" role="menuitem" data-testid={`canvas-tool-${name}`} onClick={() => choose(name)}>
+              <Icon />{label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

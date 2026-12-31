@@ -4,7 +4,8 @@ import {
   applyNodeChanges,
   Background,
   ConnectionMode,
-  Controls,
+  ViewportPortal,
+  useViewport,
   getNodesBounds,
   ReactFlow,
   ReactFlowProvider,
@@ -15,12 +16,13 @@ import {
   type Node as FlowNode,
   type NodeChange,
 } from '@xyflow/react';
-import { ArrowUpRight, Circle, FilePlus2, Minus, MoreHorizontal, MousePointer2, Pencil, Square, Type } from 'lucide-react';
+import { Maximize, Minus, Paperclip, Plus } from 'lucide-react';
 import {
   forwardRef,
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -44,98 +46,110 @@ import {
 } from '@/features/canvas/persist';
 import { boundingBox, unionBoundingBoxes } from '@/features/canvas/scene-transform';
 import { canMutateCanvas, useCanvasStore } from '@/features/canvas/store/canvas-store';
-import { cn } from '@/lib/cn';
-import type { CanvasDrawingTool } from '@/lib/types';
-
-const DRAWING_TOOLS: { tool: CanvasDrawingTool; testId: string; label: string; icon: typeof Pencil }[] = [
-  { tool: 'select', testId: 'canvas-tool-select', label: '选择', icon: MousePointer2 },
-  { tool: 'pen', testId: 'canvas-tool-pen', label: '画笔', icon: Pencil },
-  { tool: 'arrow', testId: 'canvas-tool-arrow', label: '箭头', icon: ArrowUpRight },
-  { tool: 'line', testId: 'canvas-tool-line', label: '直线', icon: Minus },
-  { tool: 'rect', testId: 'canvas-tool-rect', label: '矩形', icon: Square },
-  { tool: 'ellipse', testId: 'canvas-tool-ellipse', label: '椭圆', icon: Circle },
-  { tool: 'text', testId: 'canvas-tool-text', label: '字', icon: Type },
-];
+import type { WorkspaceApp } from '@/lib/types';
+import { appsForCanvas, resourceAppId, resourceBinding } from '../resource-layout';
+import { ResourceCardNode, ResourceContext, type ResourceActions } from './resource-card-node';
+import { StudioCardNode } from './studio-card-node';
+import { StudioToolbar } from './studio-toolbar';
+import '../studio.css';
 
 const nodeTypes = {
   markdown: MarkdownCardNode,
   image: ImageCardNode,
+  studioCard: StudioCardNode,
+  resource: ResourceCardNode,
 };
 
-type WhiteboardPanelProps = {
+type WhiteboardPanelProps = ResourceActions & {
   workspaceId: string | null;
   workspaceName?: string;
+  workspaceApps?: WorkspaceApp[];
 };
 
-export function WhiteboardPanel({ workspaceId, workspaceName }: WhiteboardPanelProps) {
-  const createMarkdownCard = useCanvasStore((state) => state.createMarkdownCard);
+const noApps: WorkspaceApp[] = [];
+
+export function WhiteboardPanel(props: WhiteboardPanelProps) {
+  return <TaskPanel key={props.workspaceId} {...props} />;
+}
+
+function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, ...actions }: WhiteboardPanelProps) {
+  const apps = useMemo(() => appsForCanvas(workspaceId, workspaceApps), [workspaceId, workspaceApps]);
+  const appIds = useMemo(() => [...apps.keys()], [apps]);
+  const [hand, setHand] = useState(false);
+  const [notice, setNotice] = useState('');
+  const canUndo = useCanvasStore((state) => state.nodes.some((node) => {
+    const binding = resourceBinding(node);
+    return binding?.beforeTidy && apps.has(binding.workspaceAppId);
+  }));
   const canvasError = useCanvasStore((state) => state.canvasError);
   const canvasLoading = useCanvasStore((state) => state.canvasLoading);
   const loadCanvas = useCanvasStore((state) => state.loadCanvas);
   const storeWorkspaceId = useCanvasStore((state) => state.workspaceId);
   const editable = useCanvasStore(canMutateCanvas);
   const drawingTool = useCanvasStore((state) => state.drawingTool);
-  const setDrawingTool = useCanvasStore((state) => state.setDrawingTool);
   const canvasReady = workspaceId !== null && workspaceId === storeWorkspaceId && editable;
   const canvasRef = useRef<WorkspaceCanvasHandle>(null);
 
   useEffect(() => installCanvasE2eHooks(), []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 2000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  function createCard(kind: 'sticky' | 'todo' | 'markdown') {
+    setHand(false);
+    canvasRef.current?.createCard(kind);
+  }
+
+  function layout(undo: boolean) {
+    if (!appIds.length) {
+      setNotice('当前任务还没有关联资源');
+      return;
+    }
+    const moved = canvasRef.current?.layout(undo);
+    if (undo) setNotice('已恢复整理前的位置');
+    else setNotice(moved ? `已整理 ${appIds.length} 张资源卡片` : '资源卡片已整齐排列');
+  }
 
   return (
     <aside
-      className="flex h-full min-h-screen w-full min-w-0 flex-col border-l border-border bg-card"
+      className="studio-panel relative flex h-full min-h-0 w-full min-w-0 flex-col"
       data-testid="whiteboard-panel"
       data-canvas-drawing-tool={drawingTool}
     >
-      <header className="flex shrink-0 flex-col gap-2 border-b border-border px-4 py-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="m-0 text-lg font-semibold">白板</h2>
-          <div className="flex min-w-0 items-center gap-1.5">
-            <Button
-              type="button"
-              variant="secondary"
-              className="h-auto rounded-lg px-3 py-2"
-              data-testid="create-markdown-card-button"
-              disabled={!canvasReady}
-              onClick={() => createMarkdownCard()}
-            >
-              <FilePlus2 size={16} />
-              新建 Markdown
-            </Button>
-            <WhiteboardMoreMenu
-              disabled={!canvasReady}
-              onFitView={() => canvasRef.current?.fitContent()}
-              onAddImages={(files) => canvasRef.current?.addImageFiles(files)}
-            />
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5" data-testid="canvas-drawing-tools">
-          {DRAWING_TOOLS.map(({ tool, testId, label, icon: Icon }) => (
-            <Button
-              key={tool}
-              type="button"
-              variant={drawingTool === tool ? 'default' : 'outline'}
-              size="icon"
-              className={cn('size-9', drawingTool === tool && 'ring-2 ring-ring/40')}
-              aria-label={label}
-              aria-pressed={drawingTool === tool}
-              data-testid={testId}
-              disabled={!canvasReady}
-              onClick={() => setDrawingTool(tool)}
-            >
-              <Icon size={16} />
-            </Button>
-          ))}
-        </div>
-      </header>
+      <StudioToolbar
+        disabled={!canvasReady}
+        hand={hand}
+        onHand={setHand}
+        count={apps.size}
+        canUndo={canUndo}
+        onCreate={createCard}
+        onLayout={layout}
+        onReset={() => canvasRef.current?.reset()}
+        onFit={() => canvasRef.current?.fitContent()}
+        onImages={(files) => canvasRef.current?.addImageFiles(files)}
+      />
+      {notice && <div role="status" className="studio-toast">{notice}</div>}
 
       {canvasReady && canvasError ? (
-        <p role="alert" className="shrink-0 bg-destructive/10 px-3 py-2 text-sm text-destructive">{canvasError.message}</p>
+        <p role="alert" className="absolute inset-x-6 top-20 z-10 rounded-lg bg-card px-3 py-2 text-sm text-destructive shadow-md">
+          {canvasError.message}
+        </p>
       ) : null}
 
       {canvasReady ? (
         <ReactFlowProvider key={workspaceId}>
-          <WorkspaceCanvas ref={canvasRef} workspaceId={workspaceId} />
+          <ResourceContext.Provider value={{ apps, ...actions }}>
+            <WorkspaceCanvas
+              ref={canvasRef}
+              workspaceId={workspaceId}
+              appIds={appIds}
+              hand={hand}
+              onAddApp={actions.onAddApp}
+              onNote={() => createCard('sticky')}
+            />
+          </ResourceContext.Provider>
         </ReactFlowProvider>
       ) : workspaceId ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
@@ -172,110 +186,31 @@ export function WhiteboardPanel({ workspaceId, workspaceName }: WhiteboardPanelP
   );
 }
 
-type WhiteboardMoreMenuProps = {
-  disabled: boolean;
-  onFitView: () => void;
-  onAddImages: (files: File[]) => void;
-};
-
-function WhiteboardMoreMenu({ disabled, onFitView, onAddImages }: WhiteboardMoreMenuProps) {
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    function handlePointerDown(event: MouseEvent) {
-      if (!menuRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handlePointerDown);
-    return () => document.removeEventListener('mousedown', handlePointerDown);
-  }, [open]);
-
-  return (
-    <div className="relative" ref={menuRef}>
-      <Button
-        type="button"
-        variant="outline"
-        size="icon"
-        className="size-9"
-        aria-label="白板更多操作"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        data-testid="whiteboard-more-button"
-        disabled={disabled}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <MoreHorizontal size={18} />
-      </Button>
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        multiple
-        hidden
-        data-testid="whiteboard-add-image-input"
-        onChange={(event) => {
-          const files = [...(event.currentTarget.files ?? [])].filter((file) => file.type.startsWith('image/'));
-          event.currentTarget.value = '';
-          if (files.length > 0) {
-            onAddImages(files);
-          }
-        }}
-      />
-      {open && !disabled ? (
-        <div
-          className="absolute top-10 right-0 z-20 grid min-w-36 overflow-hidden rounded-lg border border-border bg-card py-1 shadow-lg"
-          role="menu"
-        >
-          <button
-            type="button"
-            className="px-3 py-2 text-left text-sm hover:bg-accent"
-            role="menuitem"
-            data-testid="whiteboard-fit-view"
-            onClick={() => {
-              setOpen(false);
-              onFitView();
-            }}
-          >
-            适应画布
-          </button>
-          <button
-            type="button"
-            className="px-3 py-2 text-left text-sm hover:bg-accent"
-            role="menuitem"
-            data-testid="whiteboard-add-image"
-            onClick={() => {
-              setOpen(false);
-              fileInputRef.current?.click();
-            }}
-          >
-            添加图片
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 type WorkspaceCanvasHandle = {
+  layout: (undo: boolean) => boolean;
+  reset: () => void;
+  createCard: (kind: 'sticky' | 'todo' | 'markdown') => void;
   fitContent: () => void;
   addImageFiles: (files: File[]) => void;
 };
 
-const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string }>(
-  function WorkspaceCanvas({ workspaceId }, ref) {
+type WorkspaceCanvasProps = {
+  workspaceId: string;
+  appIds: string[];
+  hand: boolean;
+  onAddApp?: () => void;
+  onNote: () => void;
+};
+
+const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
+  function WorkspaceCanvas({ workspaceId, appIds, hand, onAddApp, onNote }, ref) {
   const storeWorkspaceId = useCanvasStore((state) => state.workspaceId);
   const productNodes = useCanvasStore((state) => state.nodes);
   const productEdges = useCanvasStore((state) => state.edges);
   const assetUrls = useCanvasStore((state) => state.assetUrls);
   const missingAssets = useCanvasStore((state) => state.missingAssets);
   const canvasLoading = useCanvasStore((state) => state.canvasLoading);
-  const applyFlowSnapshot = useCanvasStore((state) => state.applyFlowSnapshot);
+  const layoutResources = useCanvasStore((state) => state.layoutResources);
   const applyFlowEdges = useCanvasStore((state) => state.applyFlowEdges);
   const addImageFromFile = useCanvasStore((state) => state.addImageFromFile);
   const scene = useCanvasStore((state) => state.scene);
@@ -286,25 +221,36 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
   const paneRef = useRef<HTMLDivElement>(null);
   const drawingLayerRef = useRef<DrawingLayerHandle>(null);
   const drawing = drawingTool !== 'select';
-  const blockCardDelete = drawing || selectedElementIds.length > 0;
+  const blockCardDelete = hand || drawing || selectedElementIds.length > 0;
 
-  const mappedNodes = useMemo(
-    () =>
-      storeWorkspaceId === workspaceId
-        ? productNodes.map((node) => {
-            const flow = fromPersistedCanvasNode(node);
-            return {
-              ...flow,
-              data: {
-                ...flow.data,
-                imageUrl: node.assetId ? assetUrls[node.assetId] : undefined,
-                imageMissing: Boolean(node.assetId && missingAssets[node.assetId]),
-              },
-            };
-          })
-        : [],
-    [assetUrls, missingAssets, productNodes, storeWorkspaceId, workspaceId],
-  );
+  const paneWidth = () => paneRef.current?.clientWidth || 1024;
+  useLayoutEffect(() => {
+    const linked = new Set(useCanvasStore.getState().nodes.map(resourceAppId));
+    if (appIds.every((id) => linked.has(id))) return;
+    layoutResources(workspaceId, appIds, paneWidth(), 'attach');
+  }, [layoutResources, workspaceId, appIds]);
+
+  const mappedNodes = useMemo(() => {
+    const active = new Set(appIds);
+    const result: FlowNode<CanvasFlowData>[] = [];
+    for (const node of productNodes) {
+      if (node.workspaceId !== workspaceId) continue;
+      const appId = resourceAppId(node);
+      if (appId && !active.delete(appId)) continue;
+      const flow = fromPersistedCanvasNode(node);
+      if (appId) {
+        flow.type = 'resource';
+        flow.deletable = false;
+        flow.connectable = false;
+        flow.data.workspaceAppId = appId;
+      } else if (node.assetId) {
+        flow.data.imageUrl = assetUrls[node.assetId];
+        flow.data.imageMissing = Boolean(missingAssets[node.assetId]);
+      }
+      result.push(flow);
+    }
+    return result;
+  }, [appIds, assetUrls, missingAssets, productNodes, workspaceId]);
   const mappedEdges = useMemo(
     () => (storeWorkspaceId === workspaceId ? productEdges.map(fromPersistedCanvasEdge) : []),
     [productEdges, storeWorkspaceId, workspaceId],
@@ -313,8 +259,15 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
   const [nodes, setNodes] = useState<FlowNode<CanvasFlowData>[]>(mappedNodes);
   const [edges, setEdges] = useState<Edge[]>(mappedEdges);
 
-  useEffect(() => {
-    setNodes(mappedNodes);
+  const latestNodes = useRef(nodes);
+  useLayoutEffect(() => {
+    const previous = new Map(latestNodes.current.map((node) => [node.id, node]));
+    latestNodes.current = mappedNodes.map((node) => {
+      const old = previous.get(node.id);
+      if (old?.dragging || old?.resizing) return { ...old, data: node.data };
+      return old?.selected ? { ...node, selected: true } : node;
+    });
+    setNodes(latestNodes.current);
   }, [mappedNodes]);
 
   useEffect(() => {
@@ -323,34 +276,32 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
 
   const onNodesChange = useCallback(
     (changes: NodeChange<FlowNode<CanvasFlowData>>[]) => {
-      setNodes((current) => {
-        const next = applyNodeChanges(changes, current);
-        const shouldPersist = changes.some(
-          (change) =>
-            change.type === 'remove' ||
-            (change.type === 'position' && change.dragging === false) ||
-            (change.type === 'dimensions' && 'resizing' in change && change.resizing === false),
-        );
-        if (shouldPersist) {
-          applyFlowSnapshot(next);
-        }
-        return next;
-      });
+      const next = applyNodeChanges(changes, latestNodes.current);
+      latestNodes.current = next;
+      setNodes(next);
+      const state = useCanvasStore.getState();
+      if (state.workspaceId !== workspaceId) return;
+      const changed = new Set<string>();
+      const removed: string[] = [];
+      for (const change of changes) {
+        if (change.type === 'remove') removed.push(change.id);
+        if (change.type === 'position' && change.dragging === false) changed.add(change.id);
+        if (change.type === 'dimensions' && change.resizing === false) changed.add(change.id);
+      }
+      if (removed.length) state.deleteNodes(removed);
+      if (changed.size) state.commitNodeGeometry(workspaceId, next.filter((node) => changed.has(node.id)));
     },
-    [applyFlowSnapshot],
+    [workspaceId],
   );
 
   const onEdgesChange = useCallback(
     (changes: EdgeChange[]) => {
-      setEdges((current) => {
-        const next = applyEdgeChanges(changes, current);
-        if (changes.some((change) => change.type === 'remove')) {
-          applyFlowEdges(next);
-        }
-        return next;
-      });
+      if (useCanvasStore.getState().workspaceId !== workspaceId) return;
+      const next = applyEdgeChanges(changes, edges);
+      setEdges(next);
+      if (changes.some((change) => change.type === 'remove')) applyFlowEdges(next);
     },
-    [applyFlowEdges],
+    [applyFlowEdges, edges, workspaceId],
   );
 
   const isValidConnection = useCallback(
@@ -360,23 +311,19 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      setEdges((current) => {
-        if (!isValidCanvasConnection(connection, current)) {
-          return current;
-        }
-        const next = addEdge(
-          {
-            ...connection,
-            type: DEFAULT_CANVAS_EDGE_TYPE,
-            markerEnd: canvasEdgeArrowMarker(),
-          },
-          current,
-        );
-        applyFlowEdges(next);
-        return next;
-      });
+      if (useCanvasStore.getState().workspaceId !== workspaceId || !isValidCanvasConnection(connection, edges)) return;
+      const next = addEdge(
+        {
+          ...connection,
+          type: DEFAULT_CANVAS_EDGE_TYPE,
+          markerEnd: canvasEdgeArrowMarker(),
+        },
+        edges,
+      );
+      setEdges(next);
+      applyFlowEdges(next);
     },
-    [applyFlowEdges],
+    [applyFlowEdges, edges, workspaceId],
   );
 
   const addImages = useCallback(
@@ -416,7 +363,26 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
     void fitBounds(bounds, { padding: 0.18, duration: 180 });
   }, [fitBounds, getNodes, setViewport]);
 
-  useImperativeHandle(ref, () => ({ fitContent, addImageFiles }), [addImageFiles, fitContent]);
+  useImperativeHandle(ref, () => ({
+    fitContent,
+    addImageFiles,
+    layout: (undo) => layoutResources(workspaceId, appIds, paneWidth(), undo ? 'undo' : 'tidy'),
+    reset: () => void setViewport({ x: 0, y: 0, zoom: 1 }),
+    createCard(kind) {
+      const state = useCanvasStore.getState();
+      const rect = paneRef.current?.getBoundingClientRect();
+      if (!rect || state.workspaceId !== workspaceId) return;
+      state.setDrawingTool('select');
+      state.setSelectedElementIds([]);
+      const center = screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+      const point = { x: center.x - 140, y: center.y - 90 };
+      while (state.nodes.some((node) => Math.abs(node.x - point.x) < 16 && Math.abs(node.y - point.y) < 16)) {
+        point.x += 24;
+        point.y += 24;
+      }
+      state.createCard(kind, point);
+    },
+  }));
 
   const onDragOver = useCallback((event: DragEvent) => {
     event.preventDefault();
@@ -487,7 +453,8 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
   const onSelectDrawingElements = useCallback(
     (ids: string[]) => {
       setSelectedElementIds(ids);
-      setNodes((current) => current.map((node) => (node.selected ? { ...node, selected: false } : node)));
+      latestNodes.current = latestNodes.current.map((node) => node.selected ? { ...node, selected: false } : node);
+      setNodes(latestNodes.current);
     },
     [setSelectedElementIds],
   );
@@ -500,7 +467,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
 
   const onPaneDoubleClick = useCallback(
     (event: ReactMouseEvent) => {
-      if (useCanvasStore.getState().drawingTool !== 'select') {
+      if (hand || useCanvasStore.getState().drawingTool !== 'select') {
         return;
       }
       const target = event.target;
@@ -518,12 +485,19 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
       const point = screenToFlowPosition({ x: event.clientX, y: event.clientY });
       drawingLayerRef.current?.openTextDraft(point.x, point.y);
     },
-    [screenToFlowPosition],
+    [hand, screenToFlowPosition],
   );
+
+  const resources = mappedNodes.filter((node) => node.type === 'resource');
+  const heading = resources.length ? {
+    left: Math.min(...resources.map((node) => node.position.x)),
+    top: Math.min(...resources.map((node) => node.position.y)) - 38,
+  } : null;
 
   return (
     <div
       ref={paneRef}
+      data-hand={hand}
       className="workspace-canvas relative min-h-0 flex-1"
       data-testid="workspace-canvas"
       data-canvas-drawing-tool={drawingTool}
@@ -545,9 +519,9 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
         }}
         onDragOver={onDragOver}
         onDrop={onDrop}
-        nodesDraggable={!canvasLoading && !drawing}
-        nodesConnectable={!canvasLoading && !drawing}
-        elementsSelectable={!drawing}
+        nodesDraggable={!canvasLoading && !drawing && !hand}
+        nodesConnectable={!canvasLoading && !drawing && !hand}
+        elementsSelectable={!drawing && !hand}
         panOnDrag={drawing ? [1, 2] : true}
         edgesReconnectable={false}
         connectionMode={ConnectionMode.Loose}
@@ -562,15 +536,37 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
         fitView={false}
         proOptions={{ hideAttribution: false }}
       >
-        <Background />
+        <Background gap={23} size={1.15} color="var(--studio-dots)" />
+        {heading && (
+          <ViewportPortal>
+            <div className="studio-heading" style={heading}>
+              <Paperclip size={17} /> 关联资源 <span>{resources.length}</span>
+            </div>
+          </ViewportPortal>
+        )}
         <DrawingLayer ref={drawingLayerRef} onSelectElements={onSelectDrawingElements} />
-        <Controls />
+        <ZoomControls onFit={fitContent} />
       </ReactFlow>
       {!canvasLoading && nodes.length === 0 && scene.elements.length === 0 ? (
-        <div className="pointer-events-none absolute inset-x-4 top-4 rounded-[10px] border border-dashed border-border bg-card/90 p-4 text-sm text-muted-foreground">
-          空画布。新建 Markdown 卡片，或从右上角添加图片，也可以粘贴、拖入。内容会按当前工作区自动保存。可从卡片边缘拉箭头连到另一张卡片。可用顶栏画笔、箭头和形状。
+        <div className="studio-empty">
+          <button type="button" onClick={onNote}><Plus size={17} />添加第一张便签</button>
+          {onAddApp && <button type="button" onClick={onAddApp}><Paperclip size={16} />关联资源</button>}
         </div>
       ) : null}
     </div>
   );
 });
+
+function ZoomControls({ onFit }: { onFit: () => void }) {
+  const { zoomIn, zoomOut } = useReactFlow();
+  const { zoom } = useViewport();
+  return (
+    <div className="studio-zoom studio-glass nopan nodrag" role="group" aria-label="画布视图">
+      <button type="button" aria-label="缩小" disabled={zoom <= 0.35} onClick={() => void zoomOut()}><Minus /></button>
+      <span>{Math.round(zoom * 100)}%</span>
+      <button type="button" aria-label="放大" disabled={zoom >= 2} onClick={() => void zoomIn()}><Plus /></button>
+      <i />
+      <button type="button" aria-label="适合窗口" onClick={onFit}><Maximize /></button>
+    </div>
+  );
+}
