@@ -39,6 +39,7 @@ export function StudioToolbar({
 
   function choose(next: CanvasDrawingTool | 'hand') {
     onHand(next === 'hand');
+    if (next === 'hand') useCanvasStore.getState().setSelectedElementIds([]);
     setTool(next === 'hand' ? 'select' : next);
   }
 
@@ -101,6 +102,11 @@ export function StudioToolbar({
   });
 
   function onMenuKey(event: ReactKeyEvent<HTMLDivElement>) {
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -140,6 +146,12 @@ export function StudioToolbar({
       aria-label="画布工具"
       data-testid="canvas-drawing-tools"
       ref={toolbar}
+      onKeyDownCapture={(event) => {
+        if (event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
       onClick={(event) => {
         if (!(event.target as Element).closest('[aria-haspopup]')) setMenu(null);
       }}
