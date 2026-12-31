@@ -46,6 +46,12 @@ const CANVAS_MIN_ZOOM = 0.35;
 const CANVAS_MAX_ZOOM = 2;
 const TEXT_BLUR_GUARD_MS = 300;
 
+function canvasInk(element: { type: string; color?: string }): string {
+  const color = inkColor(element);
+  return color.toLowerCase() === DEFAULT_SCENE_INK_COLOR ? 'var(--studio-ink)' : color;
+}
+
+
 function clampCanvasZoom(zoom: number): number {
   return Math.min(CANVAS_MAX_ZOOM, Math.max(CANVAS_MIN_ZOOM, zoom));
 }
@@ -543,9 +549,9 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
       >
         <defs>
           {scene.elements.map((element) =>
-            element.type === 'arrow' ? <ArrowMarker key={element.id} id={element.id} color={inkColor(element)} /> : null,
+            element.type === 'arrow' ? <ArrowMarker key={element.id} id={element.id} color={canvasInk(element)} /> : null,
           )}
-          {preview?.type === 'arrow' ? <ArrowMarker id={preview.id} color={inkColor(preview)} /> : null}
+          {preview?.type === 'arrow' ? <ArrowMarker id={preview.id} color={canvasInk(preview)} /> : null}
         </defs>
         <g transform={`translate(${viewport.x},${viewport.y}) scale(${viewport.zoom})`}>
           {scene.elements.map((element) => (
@@ -692,7 +698,7 @@ function SceneElementShape({
   onPointerDown: (event: ReactPointerEvent, id: string) => void;
   onDoubleClick: (event: ReactMouseEvent, element: CanvasSceneElement) => void;
 }) {
-  const color = inkColor(element);
+  const color = canvasInk(element);
   const strokeWidth = element.type === 'text' ? undefined : (element.strokeWidth ?? DEFAULT_SCENE_STROKE_WIDTH);
   const hitEvents =
     drawing ? 'none' : element.type === 'path' || element.type === 'arrow' || element.type === 'line' ? 'stroke' : 'auto';

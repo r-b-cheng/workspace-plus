@@ -40,9 +40,9 @@ test('Enter 对 running 项走 mock focus，不是真置前', async ({ page }) =
   await openMockApp(page);
   await createWorkspace(page, '快速切换聚焦');
   await addInstalledApp(page, 'app-chrome');
-  await expect(page.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'running');
+  await expect(page.getByTestId('canvas-resource-card')).toHaveAttribute('data-app-status', 'running');
 
-  const cardId = await page.getByTestId('workspace-app-card').getAttribute('data-workspace-app-card-id');
+  const cardId = await page.getByTestId('canvas-resource-card').getAttribute('data-workspace-app-card-id');
   expect(cardId).toBeTruthy();
 
   await openQuickSwitchViaHook(page);
@@ -53,17 +53,17 @@ test('Enter 对 running 项走 mock focus，不是真置前', async ({ page }) =
   await expect.poll(async () =>
     page.evaluate(() => window.__E2E_MOCK_CONTROL__?.lastFocusWorkspaceAppId ?? null),
   ).toBe(cardId);
-  await expect(page.getByTestId('workspace-app-card')).toHaveCount(1);
-  await expect(page.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'running');
+  await expect(page.getByTestId('canvas-resource-card')).toHaveCount(1);
+  await expect(page.getByTestId('canvas-resource-card')).toHaveAttribute('data-app-status', 'running');
 });
 
 test('关闭项在面板里显示重新打开，Enter 后仍是一张 running 卡', async ({ page }) => {
   await openMockApp(page);
   await createWorkspace(page, '快速切换重开');
   await addInstalledApp(page, 'app-chrome');
-  await expect(page.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'running');
+  await expect(page.getByTestId('canvas-resource-card')).toHaveAttribute('data-app-status', 'running');
 
-  const cardId = await page.getByTestId('workspace-app-card').getAttribute('data-workspace-app-card-id');
+  const cardId = await page.getByTestId('canvas-resource-card').getAttribute('data-workspace-app-card-id');
   expect(cardId).toBeTruthy();
 
   await page.evaluate((id) => {
@@ -74,7 +74,7 @@ test('关闭项在面板里显示重新打开，Enter 后仍是一张 running �
   }, cardId as string);
 
   await workspaceListItem(page, '快速切换重开').click();
-  await expect(page.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'closed');
+  await expect(page.getByTestId('canvas-resource-card')).toHaveAttribute('data-app-status', 'closed');
 
   await openQuickSwitchViaHook(page);
   await page.getByTestId('quick-switch-input').fill('chrome');
@@ -83,16 +83,16 @@ test('关闭项在面板里显示重新打开，Enter 后仍是一张 running �
 
   await page.getByTestId('quick-switch-input').press('Enter');
   await expect(page.getByTestId('quick-switch-panel')).toHaveCount(0);
-  await expect(page.getByTestId('workspace-app-card')).toHaveCount(1);
-  await expect(page.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'running');
-  await expect(page.getByTestId('workspace-app-card')).toContainText('Chrome');
+  await expect(page.getByTestId('canvas-resource-card')).toHaveCount(1);
+  await expect(page.getByTestId('canvas-resource-card')).toHaveAttribute('data-app-status', 'running');
+  await expect(page.getByTestId('canvas-resource-card')).toContainText('Chrome');
 });
 
 test('未加入项显示添加并打开，Enter 后出现一张 running 卡', async ({ page }) => {
   await openMockApp(page);
   await createWorkspace(page, '快速切换添加');
   await addInstalledApp(page, 'app-chrome');
-  await expect(page.getByTestId('workspace-app-card')).toHaveCount(1);
+  await expect(page.getByTestId('canvas-resource-card')).toHaveCount(1);
 
   await openQuickSwitchViaHook(page);
   await page.getByTestId('quick-switch-input').fill('VS');
@@ -102,8 +102,8 @@ test('未加入项显示添加并打开，Enter 后出现一张 running 卡', as
 
   await page.getByTestId('quick-switch-input').press('Enter');
   await expect(page.getByTestId('quick-switch-panel')).toHaveCount(0);
-  await expect(page.getByTestId('workspace-app-card')).toHaveCount(2);
-  await expect(page.getByTestId('workspace-app-card').filter({ hasText: 'VS Code' })).toHaveAttribute(
+  await expect(page.getByTestId('canvas-resource-card')).toHaveCount(2);
+  await expect(page.getByTestId('canvas-resource-card').filter({ hasText: 'VS Code' })).toHaveAttribute(
     'data-app-status',
     'running',
   );

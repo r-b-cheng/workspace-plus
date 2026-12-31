@@ -26,6 +26,8 @@ import {
   sceneHasContent,
 } from '@/features/canvas/scene';
 import { assertImageSize, blobToBase64, isImageFile } from '@/features/canvas/file';
+import { arrangeResources, clearDetachedTidyUndo, missingResources, resourceAppId, resourceGrid, restoreDetachedResources } from '../resource-layout';
+import type { Point } from '../scene-transform';
 import { userMessageForError } from '@/lib/errors';
 import type {
   CanvasDrawingTool,
@@ -60,6 +62,9 @@ export type CanvasStore = CanvasStoreData & {
   loadCanvas: (workspaceId: string) => Promise<void>;
   clearCanvas: () => void;
   createMarkdownCard: (position?: { x: number; y: number }) => CanvasNode | null;
+  createCard: (kind: 'sticky' | 'todo' | 'markdown', position?: Point) => CanvasNode | null;
+  layoutResources: (workspaceId: string, appIds: string[], width: number, action: 'attach' | 'tidy' | 'undo') => boolean;
+  commitNodeGeometry: (workspaceId: string, changes: Node[]) => void;
   updateNodeFields: (
     nodeId: string,
     patch: Partial<Pick<CanvasNode, 'title' | 'contentMarkdown' | 'color' | 'metadataJson'>>,
@@ -241,6 +246,10 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
   },
 
   createMarkdownCard(position) {
+    return get().createCard('markdown', position);
+  },
+
+  createCard(kind, position) {
     const state = get();
     if (!canMutateCanvas(state)) {
       return null;
@@ -250,13 +259,14 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     const node: CanvasNode = {
       id: cryptoRandomId(),
       workspaceId,
-      nodeType: 'markdown',
-      title: '笔记',
-      contentMarkdown: '',
+      nodeType: kind,
+      title: kind === 'markdown' ? '笔记' : '',
+      contentMarkdown: kind === 'todo' ? '- [ ] ' : '',
+      metadataJson: kind === 'markdown' ? undefined : JSON.stringify({ kind: 'studio-card' }),
       x: position?.x ?? 72 + get().nodes.length * 20,
       y: position?.y ?? 72 + get().nodes.length * 20,
-      width: DEFAULT_MARKDOWN_WIDTH,
-      height: DEFAULT_MARKDOWN_HEIGHT,
+      width: kind === 'todo' ? 308 : DEFAULT_MARKDOWN_WIDTH,
+      height: kind === 'sticky' ? 174 : DEFAULT_MARKDOWN_HEIGHT,
       zIndex: nextZIndex(get().nodes),
       createdAt: now,
       updatedAt: now,
@@ -265,6 +275,43 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     markDirty(set);
     get().scheduleSave();
     return node;
+  },
+
+  layoutResources(workspaceId, appIds, width, action) {
+    const state = get();
+    if (!canMutateCanvas(state) || state.workspaceId !== workspaceId || (!appIds.length && action !== 'attach')) return false;
+    const grid = resourceGrid(appIds, width, state.nodes, state.scene);
+    let nodes: CanvasNode[];
+    if (action === 'attach') {
+      const retained = restoreDetachedResources(clearDetachedTidyUndo(state.nodes, grid), grid, state.scene);
+      const added = missingResources(workspaceId, retained, grid, state.scene);
+      nodes = [...retained, ...added];
+      if (!added.length && nodes.every((node, index) => node === state.nodes[index])) return false;
+    } else {
+      nodes = arrangeResources(state.nodes, grid, action === 'undo');
+      if (nodes === state.nodes) return false;
+    }
+    set({ nodes });
+    markDirty(set);
+    get().scheduleSave();
+    return true;
+  },
+
+  // A flow may omit detached apps, or lag one edit behind the store. Only
+  // merge the geometry of nodes that finished moving or resizing.
+  commitNodeGeometry(workspaceId, changes) {
+    const state = get();
+    if (!canMutateCanvas(state) || state.workspaceId !== workspaceId) return;
+    const changed = new Map(changes.map((node) => [node.id, node]));
+    const nodes = state.nodes.map((node) => {
+      const flow = changed.get(node.id);
+      if (!flow || flow.data.workspaceId !== workspaceId) return node;
+      const { x, y, width, height } = toPersistedCanvasNode(flow, workspaceId);
+      return { ...node, x, y, width, height, updatedAt: new Date().toISOString() };
+    });
+    set({ nodes });
+    markDirty(set);
+    get().scheduleSave();
   },
 
   updateNodeFields(nodeId, patch) {
@@ -325,6 +372,10 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     }
     const workspaceId = state.workspaceId;
     const remove = new Set(nodeIds);
+    for (const node of state.nodes) {
+      if (resourceAppId(node)) remove.delete(node.id);
+    }
+    if (!remove.size) return;
     const nodes = get().nodes.filter((node) => node.workspaceId === workspaceId && !remove.has(node.id));
     const edges = get().edges.filter(
       (edge) => edge.workspaceId === workspaceId && !remove.has(edge.sourceNodeId) && !remove.has(edge.targetNodeId),
