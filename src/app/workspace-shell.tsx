@@ -237,10 +237,11 @@ export function WorkspaceShell() {
         const button = event.target instanceof Element ? event.target.closest('button') : null;
         const appId = button?.closest<HTMLElement>('[data-workspace-app-card-id]')?.dataset.workspaceAppCardId;
         windowClosedReturnFocusRef.current = button;
-        windowClosedReturnCardRef.current = appId
-          ? Array.from(document.querySelectorAll<HTMLElement>('article[data-workspace-app-card-id]'))
-            .find((card) => card.dataset.workspaceAppCardId === appId) ?? null
-          : null;
+        windowClosedReturnCardRef.current = button?.closest<HTMLElement>('article[data-workspace-app-card-id]')
+          ?? (appId
+            ? Array.from(document.querySelectorAll<HTMLElement>('article[data-workspace-app-card-id]'))
+              .find((card) => card.dataset.workspaceAppCardId === appId) ?? null
+            : null);
       }}
     >
       <WorkspaceSidebar
@@ -358,7 +359,10 @@ export function WorkspaceShell() {
             const reopen = windowClosedReturnCardRef.current?.querySelector<HTMLElement>(
               '[data-testid^="workspace-app-reopen-button-"]',
             );
-            (reopen ?? windowClosedReturnFocusRef.current)?.focus();
+            const original = windowClosedReturnFocusRef.current;
+        (windowClosedReturnCardRef.current?.classList.contains('studio-resource') && original?.isConnected
+          ? original
+          : reopen ?? original)?.focus();
             windowClosedReturnFocusRef.current = null;
             windowClosedReturnCardRef.current = null;
           }}

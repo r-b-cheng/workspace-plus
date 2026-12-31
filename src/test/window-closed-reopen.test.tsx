@@ -115,6 +115,23 @@ describe('窗口关闭提示与重开', () => {
     await waitFor(() => expect(appApi.launchWorkspaceApp).toHaveBeenCalled());
   });
 
+  it('画布卡片触发关闭弹窗时不跳到已打开的资源面板', async () => {
+    const user = userEvent.setup();
+    vi.mocked(appApi.focusWorkspaceApp).mockRejectedValue(new AppApiError('WindowClosed', 'gone'));
+    render(<WorkspaceShell />);
+    await user.click(await screen.findByTestId('current-workspace-title'));
+    await user.click(screen.getByRole('button', { name: '管理关联资源' }));
+    const canvasButton = (await screen.findByTestId('canvas-resource-card')).querySelector('button')!;
+    fireEvent.click(canvasButton);
+    expect(await screen.findByTestId('window-closed-dialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '知道了' }));
+    expect(canvasButton).toHaveFocus();
+    expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).not.toHaveFocus();
+    vi.mocked(appApi.launchWorkspaceApp).mockResolvedValue(mockWorkspaceApp({ status: 'running' }));
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(appApi.launchWorkspaceApp).toHaveBeenCalled());
+  });
+
   it('另一应用的标签发现窗口关闭时，不把焦点给上次点击的资源卡', async () => {
     const platform = navigator.platform;
     Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Linux' });
