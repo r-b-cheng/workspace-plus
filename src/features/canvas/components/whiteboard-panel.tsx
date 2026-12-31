@@ -36,6 +36,7 @@ import { ImageCardNode } from '@/features/canvas/components/image-card-node';
 import { MarkdownCardNode } from '@/features/canvas/components/markdown-card-node';
 import { installCanvasE2eHooks } from '@/features/canvas/e2e-hooks';
 import { filesFromClipboardApi, filesFromClipboardData, isTypingTarget } from '@/features/canvas/clipboard-images';
+import { drawingClipboard } from '@/features/canvas/drawing-clipboard';
 import {
   canvasEdgeArrowMarker,
   DEFAULT_CANVAS_EDGE_TYPE,
@@ -428,6 +429,16 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
     [addImages, screenToFlowPosition],
   );
 
+  const onSelectDrawingElements = useCallback(
+    (ids: string[]) => {
+      paneRef.current?.focus({ preventScroll: true });
+      setSelectedElementIds(ids);
+      latestNodes.current = latestNodes.current.map((node) => node.selected ? { ...node, selected: false } : node);
+      setNodes(latestNodes.current);
+    },
+    [setSelectedElementIds],
+  );
+
   useEffect(() => {
     const isCurrentCanvas = () => {
       if (previewActiveRef.current) return false;
@@ -449,8 +460,13 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
       addImages(files, position, 'clipboard');
     };
 
+    const { enableCommand, onCopy, pasteDrawing, onDuplicate } = drawingClipboard(
+      () => isCurrentCanvas() && !hand && document.activeElement === paneRef.current,
+      onSelectDrawingElements,
+    );
+
     const onPaste = (event: ClipboardEvent) => {
-      if (!isCurrentCanvas()) {
+      if (event.defaultPrevented || !isCurrentCanvas()) {
         return;
       }
       if (isTypingTarget(event.target)) {
@@ -462,6 +478,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
         placeClipboardImages(files);
         return;
       }
+      if (pasteDrawing(event)) return;
       void filesFromClipboardApi().then((fallback) => {
         if (!isCurrentCanvas()) {
           return;
@@ -470,20 +487,22 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
       });
     };
 
+    window.addEventListener('beforecopy', enableCommand);
+    window.addEventListener('beforepaste', enableCommand);
+    window.addEventListener('copy', onCopy);
     window.addEventListener('paste', onPaste);
-    return () => window.removeEventListener('paste', onPaste);
-  }, [addImages, screenToFlowPosition, workspaceId, previewActive]);
-
-  const onSelectDrawingElements = useCallback(
-    (ids: string[]) => {
-      setSelectedElementIds(ids);
-      latestNodes.current = latestNodes.current.map((node) => node.selected ? { ...node, selected: false } : node);
-      setNodes(latestNodes.current);
-    },
-    [setSelectedElementIds],
-  );
+    window.addEventListener('keydown', onDuplicate);
+    return () => {
+      window.removeEventListener('beforecopy', enableCommand);
+      window.removeEventListener('beforepaste', enableCommand);
+      window.removeEventListener('copy', onCopy);
+      window.removeEventListener('paste', onPaste);
+      window.removeEventListener('keydown', onDuplicate);
+    };
+  }, [addImages, screenToFlowPosition, workspaceId, previewActive, hand, onSelectDrawingElements]);
 
   const onPaneClick = useCallback(() => {
+    paneRef.current?.focus({ preventScroll: true });
     if (useCanvasStore.getState().selectedElementIds.length > 0) {
       setSelectedElementIds([]);
     }
@@ -521,6 +540,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
   return (
     <div
       ref={paneRef}
+      tabIndex={0}
       data-hand={hand}
       className="workspace-canvas relative min-h-0 flex-1"
       data-testid="workspace-canvas"

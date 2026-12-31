@@ -1,5 +1,5 @@
 const TYPING_TARGET_SELECTOR =
-  'input, textarea, select, [contenteditable="true"], .cm-editor, .cm-content';
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .cm-editor, .cm-content';
 
 export function isTypingTarget(target: EventTarget | null): boolean {
   const element =

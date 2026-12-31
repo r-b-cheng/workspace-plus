@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use tempfile::TempDir;
 use workspace_hub_lib::domain::{
-    CanvasNodeInput, CanvasScene, CanvasSceneArrowElement, CanvasSceneElement,
+    CanvasArrowBinding, CanvasNodeInput, CanvasScene, CanvasSceneArrowElement, CanvasSceneElement,
     CanvasScenePathElement, CanvasSceneRectElement,
 };
 use workspace_hub_lib::platform::{FocusWindowRequest, ListWindowsRequest, PlatformAdapter};
@@ -305,6 +305,7 @@ fn canvas_scene_roundtrip_drops_renderer_fields() {
             {
                 "id": "el-2",
                 "type": "arrow",
+                "endBinding": { "elementId": "el-3", "x": 0.0, "y": 0.5 },
                 "x1": 80.0,
                 "y1": 120.0,
                 "x2": 240.0,
@@ -353,10 +354,16 @@ fn canvas_scene_roundtrip_drops_renderer_fields() {
         loaded.scene.elements[1],
         CanvasSceneElement::Arrow(CanvasSceneArrowElement {
             id: "el-2".into(),
+            start_binding: None,
+            end_binding: Some(CanvasArrowBinding {
+                element_id: "el-3".into(),
+                x: 0.0,
+                y: 0.5,
+            }),
             x1: 80.0,
             y1: 120.0,
-            x2: 240.0,
-            y2: 160.0,
+            x2: 300.0,
+            y2: 85.0,
             color: Some("#172033".into()),
             stroke_width: None,
         })
@@ -442,6 +449,8 @@ fn save_canvas_none_preserves_existing_scene() {
     let scene = CanvasScene::from_elements(vec![CanvasSceneElement::Arrow(
         CanvasSceneArrowElement {
             id: "el-keep".into(),
+            start_binding: None,
+            end_binding: None,
             x1: 10.0,
             y1: 10.0,
             x2: 40.0,

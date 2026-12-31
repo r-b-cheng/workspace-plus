@@ -115,6 +115,19 @@ export function moveElement(element: CanvasSceneElement, dx: number, dy: number)
   };
 }
 
+/** Moving an arrow as a whole detaches endpoints outside the moving group. */
+export function moveSelection(elements: CanvasSceneElement[], dx: number, dy: number) {
+  const ids = new Set(elements.map((element) => element.id));
+  return elements.map((element) => {
+    const moved = moveElement(element, dx, dy);
+    if (moved.type === 'arrow') {
+      if (moved.startBinding && !ids.has(moved.startBinding.elementId)) delete moved.startBinding;
+      if (moved.endBinding && !ids.has(moved.endBinding.elementId)) delete moved.endBinding;
+    }
+    return moved;
+  });
+}
+
 export function lockAxis(x1: number, y1: number, x2: number, y2: number): { x2: number; y2: number } {
   const dx = Math.abs(x2 - x1);
   const dy = Math.abs(y2 - y1);

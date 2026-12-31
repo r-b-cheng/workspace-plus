@@ -1,4 +1,6 @@
+import { resolveArrowBindings } from '@/features/canvas/arrow-bindings';
 import type {
+  CanvasArrowBinding,
   CanvasScene,
   CanvasSceneArrowElement,
   CanvasSceneElement,
@@ -43,6 +45,14 @@ function optionalColor(value: unknown): string | undefined {
 
 function optionalStrokeWidth(value: unknown): number | undefined {
   return isFiniteNumber(value) && value > 0 ? value : undefined;
+}
+
+function asBinding(value: unknown): CanvasArrowBinding | undefined {
+  const record = recordOf(value);
+  if (!record || typeof record.elementId !== 'string' || !record.elementId.trim()) return;
+  const { x, y } = record;
+  if (!isFiniteNumber(x) || x < 0 || x > 1 || !isFiniteNumber(y) || y < 0 || y > 1) return;
+  return { elementId: record.elementId, x, y };
 }
 
 function asPoint(value: unknown): [number, number] | null {
@@ -116,6 +126,12 @@ export function normalizeCanvasSceneElement(value: unknown): CanvasSceneElement 
       x2: record.x2,
       y2: record.y2,
     };
+    if (element.type === 'arrow') {
+      const start = asBinding(record.startBinding);
+      const end = asBinding(record.endBinding);
+      if (start) element.startBinding = start;
+      if (end) element.endBinding = end;
+    }
     if (color) {
       element.color = color;
     }
@@ -188,7 +204,7 @@ export function normalizeCanvasScene(value: unknown): CanvasScene {
   const elements = Array.isArray(record?.elements)
     ? record.elements.map(normalizeCanvasSceneElement).filter((element): element is CanvasSceneElement => element !== null)
     : [];
-  return { version: CANVAS_SCENE_VERSION, elements };
+  return { version: CANVAS_SCENE_VERSION, elements: resolveArrowBindings(elements) };
 }
 
 export function sceneHasContent(scene: CanvasScene | undefined): boolean {
