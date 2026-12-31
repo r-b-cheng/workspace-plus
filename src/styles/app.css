@@ -2,7 +2,17 @@
 @import "tw-animate-css";
 @import "./canvas.css";
 
-@custom-variant dark (&:is(.dark *));
+/* Both webviews follow macOS unless the root specifies a theme. */
+@custom-variant dark {
+  &:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not(.light, [data-theme="light"]), :root:not(.light, [data-theme="light"]) *) {
+      @slot;
+    }
+  }
+}
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
@@ -30,25 +40,65 @@
 }
 
 :root {
-  --radius: 0.5rem;
-  --background: #f5f7fb;
-  --foreground: #172033;
-  --card: #ffffff;
-  --card-foreground: #172033;
-  --popover: #ffffff;
-  --popover-foreground: #172033;
-  --primary: #176bff;
+  color-scheme: light;
+  --radius: 0.75rem;
+  --ink: #1c2028;
+  --sub: #575d68;
+  --paper: #fff;
+  --canvas: #fafbfc;
+  --edge: #11182720;
+  --dot: #78829347;
+  --soft: #0c213413;
+  --select: #ffffffb8;
+  --shadow: 0 1px 3px #18243611, 0 5px 14px #1824360b, 0 0 0 1px var(--edge);
+  --glass: #f5f9ffa3;
+  --bright: #fffffff7;
+  --rim: #ffffffcf;
+  --shade: #2b364638;
+  --panel-glass: #fcfdffbf;
+
+  --background: var(--canvas);
+  --foreground: var(--ink);
+  --card: var(--paper);
+  --card-foreground: var(--ink);
+  --popover: var(--paper);
+  --popover-foreground: var(--ink);
+  --primary: #005dce;
   --primary-foreground: #ffffff;
-  --secondary: #f7f9fc;
-  --secondary-foreground: #172033;
-  --muted: #f7f9fc;
-  --muted-foreground: #6b778d;
-  --accent: #edf4ff;
-  --accent-foreground: #176bff;
-  --destructive: #dc2626;
-  --border: #e5e9f2;
-  --input: #e0e6f0;
-  --ring: #176bff;
+  --secondary: #f1f4f8;
+  --secondary-foreground: var(--ink);
+  --muted: var(--secondary);
+  --muted-foreground: var(--sub);
+  --accent: #e9f2ff;
+  --accent-foreground: var(--primary);
+  --destructive: #ba2424;
+  --border: var(--edge);
+  --input: #b5bcc6;
+  --ring: var(--primary);
+
+  @variant dark {
+    color-scheme: dark;
+    --ink: #f7f8fa;
+    --sub: #bfc3ce;
+    --paper: #2c2d31;
+    --canvas: #191a1e;
+    --edge: #ffffff29;
+    --dot: #ccdaec3d;
+    --soft: #ffffff16;
+    --select: #edf6ff25;
+    --shadow: 0 2px 3px #0002, 0 6px 18px #0002, 0 0 0 1px var(--edge);
+    --glass: #3e4149aa;
+    --bright: #ffffff78;
+    --rim: #ffffff2e;
+    --shade: #08090d77;
+    --panel-glass: #22232bd9;
+    --primary: #81bcff;
+    --primary-foreground: #0b203b;
+    --secondary: #373941;
+    --accent: #253f60;
+    --destructive: #ff9898;
+    --input: #737884;
+  }
 }
 
 @layer base {
@@ -67,12 +117,140 @@
     @apply bg-background text-foreground antialiased;
     margin: 0;
     font-family:
-      Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+      -apple-system, BlinkMacSystemFont, Inter, ui-sans-serif, system-ui, "Segoe UI",
       sans-serif;
   }
 
   button,
   input {
     font: inherit;
+  }
+}
+
+.app-mark {
+  background: center / contain no-repeat url("../../src-tauri/icons/128x128.png");
+
+  @variant dark {
+    background-image: url("../../src-tauri/icons/app-mark-dark.png");
+  }
+}
+
+/* Opt in only on floating controls and navigation. Keep content surfaces opaque. */
+.glass {
+  background:
+    linear-gradient(166deg, #ffffff21, transparent 42%, #8491af0b 65%, #ffffff1c),
+    var(--glass);
+  box-shadow:
+    inset 0 1.5px 1.5px var(--bright),
+    inset 1px 0 2px var(--rim),
+    inset -1px 0 1px var(--rim),
+    inset 0 -1px 2px var(--shade),
+    inset 0 -3px 2px var(--rim),
+    var(--shadow);
+  -webkit-backdrop-filter: blur(var(--frost, 10px)) saturate(150%);
+  backdrop-filter: blur(var(--frost, 10px)) saturate(150%);
+}
+
+/* The borderless tray webview has an opaque native background. */
+#root:has(> .menu-search) {
+  display: grid;
+  place-items: center;
+  height: 100vh;
+  background:
+    radial-gradient(ellipse at 88% 0%, #69beff, transparent 54%),
+    radial-gradient(ellipse at 14% 84%, #ffe089, transparent 53%),
+    var(--canvas);
+
+  @variant dark {
+    background:
+      radial-gradient(ellipse at 88% 0%, #2071c1, transparent 55%),
+      radial-gradient(ellipse at 14% 84%, #8b5c42, transparent 53%),
+      var(--canvas);
+  }
+}
+
+.menu-search {
+  --glass: var(--panel-glass);
+  --frost: 28px;
+  width: min(420px, 100vw);
+  height: min(360px, 100vh);
+  border-radius: 22px;
+}
+
+.menu-search button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Map legacy fixed light fills to their semantic equivalents in dark mode. */
+@layer utilities {
+  :is([class~="bg-[#f8fbff]"], [class~="bg-[#f9fbfe]"]) {
+    @variant dark {
+      background-color: var(--secondary);
+    }
+  }
+
+  [class~="bg-[#f3f7ff]"] {
+    @variant dark {
+      background-color: var(--accent);
+    }
+  }
+
+  [class~="bg-[#fffef6]"] {
+    color-scheme: light;
+    color: #1c2028;
+    --muted-foreground: #575d68;
+    --primary: #005dce;
+    --accent: #e9f2ff;
+    --destructive: #ba2424;
+  }
+
+  .bg-destructive.text-white {
+    @variant dark {
+      color: #381010;
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .glass,
+  #root:has(> .menu-search) {
+    background: var(--paper);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --sub: var(--ink);
+    --edge: var(--ink);
+    --input: var(--ink);
+  }
+
+  .app-mark {
+    background-image: url("../../src-tauri/icons/app-mark-mono.png");
+  }
+
+  .glass,
+  .menu-search [aria-selected="true"] {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+  }
+
+  .menu-search :has(> input:focus) {
+    outline: 2px solid var(--ring);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

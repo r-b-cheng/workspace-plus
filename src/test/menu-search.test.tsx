@@ -104,6 +104,17 @@ describe('macOS menu search', () => {
     expect(hide).toHaveBeenCalledOnce();
   });
 
+  it('keeps Close next in the tab order and dismisses without opening the main window', async () => {
+    const user = userEvent.setup();
+    render(<MenuSearch />);
+    await screen.findByRole('option', { name: /Research/ });
+    await user.tab();
+    expect(screen.getByRole('button', { name: '关闭搜索' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(hide).toHaveBeenCalledOnce();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
   it('matches workspace names and app notes, then focuses a running app', async () => {
     const user = userEvent.setup();
     render(<MenuSearch />);
