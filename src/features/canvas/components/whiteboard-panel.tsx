@@ -231,8 +231,6 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
 
   const paneWidth = () => paneRef.current?.clientWidth || 1024;
   useLayoutEffect(() => {
-    const linked = new Set(useCanvasStore.getState().nodes.map(resourceAppId));
-    if (appIds.every((id) => linked.has(id))) return;
     layoutResources(workspaceId, appIds, paneWidth(), 'attach');
   }, [layoutResources, workspaceId, appIds]);
 

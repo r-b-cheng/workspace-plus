@@ -26,7 +26,7 @@ import {
   sceneHasContent,
 } from '@/features/canvas/scene';
 import { assertImageSize, blobToBase64, isImageFile } from '@/features/canvas/file';
-import { arrangeResources, missingResources, resourceAppId, resourceGrid } from '../resource-layout';
+import { arrangeResources, missingResources, resourceAppId, resourceGrid, separateOverlappingResources } from '../resource-layout';
 import type { Point } from '../scene-transform';
 import { userMessageForError } from '@/lib/errors';
 import type {
@@ -284,8 +284,8 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     let nodes: CanvasNode[];
     if (action === 'attach') {
       const added = missingResources(workspaceId, state.nodes, grid, state.scene);
-      if (!added.length) return false;
-      nodes = [...state.nodes, ...added];
+      nodes = separateOverlappingResources([...state.nodes, ...added], grid);
+      if (!added.length && nodes.every((node, index) => node === state.nodes[index])) return false;
     } else {
       nodes = arrangeResources(state.nodes, grid, action === 'undo');
       if (nodes === state.nodes) return false;
