@@ -6,7 +6,7 @@ import { createWorkspace, openMockApp } from './helpers';
 function lineBounds(line: Locator) {
   return line.evaluate((span) => {
     const range = document.createRange();
-    range.selectNodeContents(span);
+    range.selectNodeContents(span.firstChild!);
     const { x, y, width, height } = range.getBoundingClientRect();
     return { x, y, width, height };
   });
@@ -20,7 +20,7 @@ test('缩放时按视觉位置命中纯 RTL 和混排文字', async ({ page }) =
   await page.getByTestId('canvas-tool-text').click();
   await page.getByTestId('canvas-drawing-layer').click({ position: { x: 260, y: 262 } });
   const editor = page.getByTestId('canvas-drawing-text-input');
-  await editor.fill('First line\nAאבB\nאבגד');
+  await editor.fill('First line\nAאבB\nאבגד\nאב גד\nאב-גד');
   await editor.press('Escape');
   await page.getByLabel('字体', { exact: true }).selectOption('mono');
   await page.getByLabel('字号', { exact: true }).selectOption('32');
@@ -37,6 +37,15 @@ test('缩放时按视觉位置命中纯 RTL 和混排文字', async ({ page }) =
   await editor.press('Escape');
   await page.mouse.dblclick(mixed.x + mixed.width * 0.30, mixed.y + mixed.height / 2);
   await expect(editor).toHaveJSProperty('selectionStart', 'First line\nAאב'.length);
+  for (const row of [3, 4]) {
+    for (const [fraction, offset] of [[0.45, 3], [0.55, 2]]) {
+      await editor.press('Escape');
+      const bounds = await lineBounds(lines.nth(row));
+      await page.mouse.dblclick(bounds.x + bounds.width * fraction, bounds.y + bounds.height / 2);
+      const start = 'First line\nAאבB\nאבגד\n'.length + (row - 3) * 'אב גד\n'.length;
+      await expect(editor).toHaveJSProperty('selectionStart', start + offset);
+    }
+  }
 });
 
 test('缩放后按命中字符编辑多行文字，结束编辑立即复制，副本保留字体', async ({ page }) => {
