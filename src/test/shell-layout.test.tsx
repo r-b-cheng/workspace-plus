@@ -97,6 +97,10 @@ describe('三栏宽度与左侧收缩', () => {
 
   it('可以收起和展开左侧工作区列表', async () => {
     const user = userEvent.setup();
+    const second = mockWorkspace({ id: 'ws-2', name: '阅读', isActive: false });
+    vi.mocked(workspaceApi.listWorkspaces).mockResolvedValue([mockWorkspace(), second]);
+    vi.mocked(workspaceApi.setActiveWorkspace).mockResolvedValueOnce({ ...second, isActive: true });
+    vi.mocked(canvasApi.getCanvas).mockImplementation(async ({ workspaceId }) => mockCanvas({ workspaceId }));
     render(<WorkspaceShell />);
 
     expect(await screen.findByTestId('workspace-sidebar')).toHaveAttribute('data-collapsed', 'false');
@@ -107,10 +111,15 @@ describe('三栏宽度与左侧收缩', () => {
     expect(screen.getByTestId('workspace-sidebar')).toHaveAttribute('data-collapsed', 'true');
     expect(screen.queryByRole('heading', { name: '工作区列表' })).not.toBeInTheDocument();
     expect(screen.getByTestId('create-workspace-button')).toBeInTheDocument();
+    expect(screen.queryByTestId('workspace-item-menu-ws-1')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '论文写作', current: true })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '阅读' }));
+    expect(await screen.findByRole('button', { name: '阅读', current: true })).toBeInTheDocument();
 
     await user.click(screen.getByTestId('collapse-workspace-sidebar-button'));
     expect(screen.getByTestId('workspace-sidebar')).toHaveAttribute('data-collapsed', 'false');
     expect(screen.getByRole('heading', { name: '工作区列表' })).toBeInTheDocument();
+    expect(screen.getByTestId('workspace-item-menu-ws-2')).toBeInTheDocument();
   });
 
   it('拖拽分隔条会改变栏宽并写回本地', async () => {
