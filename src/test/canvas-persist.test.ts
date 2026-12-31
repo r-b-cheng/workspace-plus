@@ -92,14 +92,9 @@ describe('fromPersistedCanvasNode', () => {
     expect(parseMarkdownFontSize(flow.data.metadataJson)).toBe(16);
     expect(JSON.parse(flow.data.metadataJson ?? '{}')).toEqual({ fontSize: 16, pinned: true });
 
-    const persisted = toPersistedCanvasNode(
-      {
-        ...flow,
-        selected: true,
-        dragging: true,
-      },
-      'ws-a',
-    );
+    flow.selected = true;
+    flow.dragging = true;
+    const persisted = toPersistedCanvasNode(flow, 'ws-a');
 
     expect(JSON.parse(persisted.metadataJson ?? '{}')).toEqual({ fontSize: 16, pinned: true });
     expect(JSON.stringify(persisted)).not.toContain('"selected"');

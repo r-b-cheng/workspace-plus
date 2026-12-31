@@ -43,7 +43,7 @@ import {
   type CanvasFlowData,
 } from '@/features/canvas/persist';
 import { boundingBox, unionBoundingBoxes } from '@/features/canvas/scene-transform';
-import { useCanvasStore } from '@/features/canvas/store/canvas-store';
+import { canMutateCanvas, useCanvasStore } from '@/features/canvas/store/canvas-store';
 import { cn } from '@/lib/cn';
 import type { CanvasDrawingTool } from '@/lib/types';
 
@@ -71,9 +71,12 @@ export function WhiteboardPanel({ workspaceId, workspaceName }: WhiteboardPanelP
   const createMarkdownCard = useCanvasStore((state) => state.createMarkdownCard);
   const canvasError = useCanvasStore((state) => state.canvasError);
   const canvasLoading = useCanvasStore((state) => state.canvasLoading);
+  const loadCanvas = useCanvasStore((state) => state.loadCanvas);
+  const storeWorkspaceId = useCanvasStore((state) => state.workspaceId);
+  const editable = useCanvasStore(canMutateCanvas);
   const drawingTool = useCanvasStore((state) => state.drawingTool);
   const setDrawingTool = useCanvasStore((state) => state.setDrawingTool);
-  const canvasReady = Boolean(workspaceId) && !canvasLoading;
+  const canvasReady = workspaceId !== null && workspaceId === storeWorkspaceId && editable;
   const canvasRef = useRef<WorkspaceCanvasHandle>(null);
 
   useEffect(() => installCanvasE2eHooks(), []);
@@ -126,14 +129,35 @@ export function WhiteboardPanel({ workspaceId, workspaceName }: WhiteboardPanelP
         </div>
       </header>
 
-      {canvasError ? (
-        <p className="shrink-0 bg-destructive/10 px-3 py-2 text-sm text-destructive">{canvasError.message}</p>
+      {canvasReady && canvasError ? (
+        <p role="alert" className="shrink-0 bg-destructive/10 px-3 py-2 text-sm text-destructive">{canvasError.message}</p>
       ) : null}
 
-      {workspaceId ? (
+      {canvasReady ? (
         <ReactFlowProvider key={workspaceId}>
           <WorkspaceCanvas ref={canvasRef} workspaceId={workspaceId} />
         </ReactFlowProvider>
+      ) : workspaceId ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
+          {canvasLoading || !storeWorkspaceId ? (
+            <p role="status">正在加载白板…</p>
+          ) : (
+            <>
+              <p role="alert">
+                {workspaceId === storeWorkspaceId ? '白板加载失败。' : '当前工作区的白板尚未加载。'}
+                {canvasError?.message}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                data-testid="retry-load-canvas-button"
+                onClick={() => void loadCanvas(workspaceId)}
+              >
+                重新加载白板
+              </Button>
+            </>
+          )}
+        </div>
       ) : (
         <div className="flex flex-1 flex-col justify-center gap-2 p-6 text-sm text-muted-foreground">
           <p className="m-0 font-medium text-foreground">还没有工作区</p>
@@ -203,7 +227,7 @@ function WhiteboardMoreMenu({ disabled, onFitView, onAddImages }: WhiteboardMore
           }
         }}
       />
-      {open ? (
+      {open && !disabled ? (
         <div
           className="absolute top-10 right-0 z-20 grid min-w-36 overflow-hidden rounded-lg border border-border bg-card py-1 shadow-lg"
           role="menu"
@@ -416,6 +440,11 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
   );
 
   useEffect(() => {
+    const isCurrentCanvas = () => {
+      const state = useCanvasStore.getState();
+      return state.workspaceId === workspaceId && canMutateCanvas(state);
+    };
+
     const placeClipboardImages = (files: File[]) => {
       if (files.length === 0) {
         return;
@@ -431,7 +460,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
     };
 
     const onPaste = (event: ClipboardEvent) => {
-      if (useCanvasStore.getState().canvasLoading || !useCanvasStore.getState().workspaceId) {
+      if (!isCurrentCanvas()) {
         return;
       }
       if (isTypingTarget(event.target)) {
@@ -444,7 +473,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
         return;
       }
       void filesFromClipboardApi().then((fallback) => {
-        if (useCanvasStore.getState().canvasLoading || !useCanvasStore.getState().workspaceId) {
+        if (!isCurrentCanvas()) {
           return;
         }
         placeClipboardImages(fallback);
@@ -453,7 +482,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, { workspaceId: string 
 
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [addImages, screenToFlowPosition]);
+  }, [addImages, screenToFlowPosition, workspaceId]);
 
   const onSelectDrawingElements = useCallback(
     (ids: string[]) => {

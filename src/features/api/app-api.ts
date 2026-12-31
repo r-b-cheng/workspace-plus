@@ -1,4 +1,5 @@
 import { AppApiError, callCommand } from '@/features/api/tauri-client';
+import { isMacOS } from '@/lib/platform';
 import type {
   AddManualAppInput,
   EmbedWorkspaceAppResult,
@@ -21,7 +22,9 @@ export async function pickManualAppPath(): Promise<string | null> {
     const { open } = await import('@tauri-apps/plugin-dialog');
     const selected = await open({
       multiple: false,
-      filters: [{ name: '可执行文件或快捷方式', extensions: ['exe', 'lnk'] }],
+      filters: isMacOS()
+        ? [{ name: '应用程序', extensions: ['app'] }]
+        : [{ name: '可执行文件或快捷方式', extensions: ['exe', 'lnk'] }],
     });
 
     if (typeof selected === 'string' && selected.trim()) {
@@ -106,6 +109,7 @@ export const appApi = {
   ): Promise<ReleaseEmbeddedWindowResult> {
     return callCommand<ReleaseEmbeddedWindowResult>('release_embedded_window', {
       workspaceAppId: input.workspaceAppId,
+      throughPreviewSeq: input.throughPreviewSeq,
     });
   },
 

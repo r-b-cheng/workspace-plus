@@ -373,7 +373,10 @@ describe('窗口存活事件', () => {
       previewSeq,
     });
 
-    expect(appApi.releaseEmbeddedWindow).toHaveBeenCalledWith({ workspaceAppId: 'wa-1' });
+    expect(appApi.releaseEmbeddedWindow).toHaveBeenCalledWith({
+      workspaceAppId: 'wa-1',
+      throughPreviewSeq: previewSeq,
+    });
     expect(useWorkspaceAppStore.getState().embeddedWorkspaceAppId).toBeNull();
   });
 

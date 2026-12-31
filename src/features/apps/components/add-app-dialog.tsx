@@ -11,6 +11,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { AppSearchResults } from '@/features/apps/components/app-search-results';
+import { isMacOS } from '@/lib/platform';
 import type { InstalledApp } from '@/lib/types';
 
 type AddAppDialogProps = {
@@ -42,6 +43,7 @@ export function AddAppDialog({
   onRefresh,
   onAddManual,
 }: AddAppDialogProps) {
+  const macOS = isMacOS();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -78,7 +80,7 @@ export function AddAppDialog({
             variant="outline"
             className="h-auto rounded-lg px-3 py-2"
             data-testid="refresh-installed-apps-button"
-            disabled={refreshing}
+            disabled={refreshing || (macOS && loading)}
             onClick={onRefresh}
           >
             <RefreshCw size={16} />
@@ -89,10 +91,11 @@ export function AddAppDialog({
             variant="secondary"
             className="h-auto rounded-lg px-3 py-2"
             data-testid="add-manual-app-button"
+            disabled={macOS && (loading || refreshing)}
             onClick={onAddManual}
           >
             <FolderPlus size={16} />
-            手动添加 exe / lnk
+            {macOS ? '手动添加 .app' : '手动添加 exe / lnk'}
           </Button>
         </div>
       </DialogContent>

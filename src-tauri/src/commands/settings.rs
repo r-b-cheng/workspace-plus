@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use crate::domain::{
@@ -67,7 +67,28 @@ pub fn apply_quick_switch_shortcut(
     }
 }
 
-pub fn emit_quick_switch_open(app: &AppHandle) {
+pub fn open_quick_switch(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        tracing::warn!("cannot open quick switch without the main window");
+        return;
+    };
+
+    // macOS can hide the whole application independently of the window.
+    #[cfg(target_os = "macos")]
+    if let Err(err) = app.show() {
+        tracing::warn!(error = %err, "failed to unhide application for quick switch");
+    }
+    if let Err(err) = window.show() {
+        tracing::warn!(error = %err, "failed to show main window for quick switch");
+    }
+    if let Err(err) = window.unminimize() {
+        tracing::warn!(error = %err, "failed to restore main window for quick switch");
+    }
+    if let Err(err) = window.set_focus() {
+        tracing::warn!(error = %err, "failed to focus main window for quick switch");
+    }
+
+    // Keep the panel available even if the OS declines foreground activation.
     if let Err(err) = app.emit("quick-switch:open", ()) {
         tracing::warn!(error = %err, "failed to emit quick-switch:open");
     }

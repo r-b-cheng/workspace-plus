@@ -174,11 +174,12 @@ pub async fn embed_workspace_app_window(
 pub async fn release_embedded_window(
     handle: AppHandle,
     workspace_app_id: Option<String>,
+    through_preview_seq: Option<u64>,
 ) -> Result<ReleaseEmbeddedWindowResult, AppError> {
     super::run_blocking(move || {
         handle
             .state::<AppService>()
-            .release_embedded_window_for(workspace_app_id.as_deref())
+            .release_embedded_window_through(workspace_app_id.as_deref(), through_preview_seq)
     })
     .await
 }

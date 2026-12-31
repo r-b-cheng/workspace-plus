@@ -6,6 +6,7 @@ import { AppApiError } from '@/features/api/tauri-client';
 import { queryEmbedHostBounds, waitForEmbedHostBounds } from '@/features/windows/embed-host';
 import { canFocusWorkspaceApp, statusFromErrorCode } from '@/features/windows/window-status';
 import { ERROR_CODES, userMessageForError } from '@/lib/errors';
+import { isMacOS } from '@/lib/platform';
 import type {
   CommandError,
   EmbedWorkspaceAppResult,
@@ -120,6 +121,8 @@ export const initialWorkspaceAppStoreData: WorkspaceAppStoreData = {
 };
 
 let workspaceAppsRequestSeq = 0;
+let installedAppsRequestSeq = 0;
+let initialMacScan: Promise<InstalledApp[]> | undefined;
 let embedPreviewSeq = 0;
 
 export function currentEmbedPreviewSeq(): number {
@@ -207,11 +210,29 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
   },
 
   async loadInstalledApps(workspaceId) {
+    const seq = ++installedAppsRequestSeq;
     set({ installedAppsLoading: true, appError: null });
     try {
-      const installedApps = await appApi.listInstalledApps({ workspaceId });
-      set({ installedApps, installedAppsLoading: false });
+      let installedApps = await appApi.listInstalledApps({ workspaceId });
+      if (seq !== installedAppsRequestSeq) {
+        return;
+      }
+      if (isMacOS() && installedApps.length === 0) {
+        set({ installedApps });
+        initialMacScan ??= appApi.refreshInstalledApps().finally(() => {
+          initialMacScan = undefined;
+        });
+        await initialMacScan;
+        // The scan returns the global catalog without workspace membership.
+        installedApps = await appApi.listInstalledApps({ workspaceId });
+      }
+      if (seq === installedAppsRequestSeq) {
+        set({ installedApps, installedAppsLoading: false });
+      }
     } catch (error) {
+      if (seq !== installedAppsRequestSeq) {
+        return;
+      }
       set({
         installedAppsLoading: false,
         appError: toCommandError(error),
@@ -446,6 +467,16 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
         return;
       }
 
+      if (isMacOS()) {
+        const existing = get().installedApps.find(
+          (app) => app.displayPath === path && app.isAvailable !== false,
+        );
+        if (existing) {
+          await get().handleInstalledAppAction(workspaceId, existing);
+          return;
+        }
+      }
+
       const added = await appApi.addManualApp({ path });
       const catalog = await appApi.listInstalledApps({ workspaceId });
       set({ installedApps: catalog });
@@ -634,7 +665,6 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
   },
 
   async embedWorkspaceAppWindow(workspaceAppId, hostBounds) {
-    const startedWorkspaceId = get().currentWorkspaceId;
     const alreadyEmbedded =
       get().embeddedWorkspaceAppId === workspaceAppId && get().pendingEmbedWorkspaceAppId === null;
 
@@ -647,16 +677,9 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
           hostBounds: bounds,
           previewSeq: seq,
         });
-        if (seq !== embedPreviewSeq) {
+        if (seq !== embedPreviewSeq || get().embeddedWorkspaceAppId !== workspaceAppId) {
           if (result.embedded) {
-            await appApi.releaseEmbeddedWindow({ workspaceAppId });
-          }
-          return result;
-        }
-        const stillThisPreview = get().embeddedWorkspaceAppId === workspaceAppId;
-        if (!stillThisPreview) {
-          if (result.embedded) {
-            await appApi.releaseEmbeddedWindow({ workspaceAppId });
+            await appApi.releaseEmbeddedWindow({ workspaceAppId, throughPreviewSeq: seq });
           }
           return result;
         }
@@ -686,6 +709,11 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
     }
 
     const seq = ++embedPreviewSeq;
+    const clearStalePending = () => {
+      if (get().pendingEmbedWorkspaceAppId !== workspaceAppId) {
+        set({ pendingWorkspaceAppIds: withoutId(get().pendingWorkspaceAppIds, workspaceAppId) });
+      }
+    };
     set({
       pendingWorkspaceAppIds: uniqueIds(get().pendingWorkspaceAppIds, workspaceAppId),
       pendingEmbedWorkspaceAppId: workspaceAppId,
@@ -697,9 +725,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       bounds = await waitForEmbedHostBounds();
     }
     if (seq !== embedPreviewSeq) {
-      set({
-        pendingWorkspaceAppIds: withoutId(get().pendingWorkspaceAppIds, workspaceAppId),
-      });
+      clearStalePending();
       return null;
     }
 
@@ -709,6 +735,13 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
         hostBounds: bounds,
         previewSeq: seq,
       });
+      if (seq !== embedPreviewSeq) {
+        clearStalePending();
+        if (result.embedded) {
+          await appApi.releaseEmbeddedWindow({ workspaceAppId, throughPreviewSeq: seq });
+        }
+        return result;
+      }
       const workspaceId = result.workspaceApp.workspaceId;
       const stillCurrent = get().currentWorkspaceId === workspaceId;
       const cached = upsertWorkspaceApp(
@@ -717,20 +750,6 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
           : (get().workspaceAppsByWorkspaceId[workspaceId] ?? []),
         result.workspaceApp,
       );
-      if (seq !== embedPreviewSeq) {
-        if (result.embedded) {
-          await appApi.releaseEmbeddedWindow({ workspaceAppId });
-        }
-        set({
-          workspaceApps: stillCurrent ? cached : get().workspaceApps,
-          workspaceAppsByWorkspaceId: {
-            ...get().workspaceAppsByWorkspaceId,
-            [workspaceId]: cached,
-          },
-          pendingWorkspaceAppIds: withoutId(get().pendingWorkspaceAppIds, workspaceAppId),
-        });
-        return result;
-      }
       set({
         workspaceApps: cached,
         workspaceAppsByWorkspaceId: {
@@ -744,13 +763,12 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       });
       return result;
     } catch (error) {
-      set({
-        pendingWorkspaceAppIds: withoutId(get().pendingWorkspaceAppIds, workspaceAppId),
-      });
       if (seq !== embedPreviewSeq) {
+        clearStalePending();
         return null;
       }
       set({
+        pendingWorkspaceAppIds: withoutId(get().pendingWorkspaceAppIds, workspaceAppId),
         pendingEmbedWorkspaceAppId: null,
         embeddedWorkspaceAppId: null,
         appError: toRawCommandError(error),
@@ -760,21 +778,18 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
   },
 
   async releaseEmbeddedWindow(input?: { workspaceAppId?: string }) {
-    embedPreviewSeq += 1;
+    const throughPreviewSeq = embedPreviewSeq;
+    const exitSeq = ++embedPreviewSeq;
     set({
       embeddedWorkspaceAppId: null,
       pendingEmbedWorkspaceAppId: null,
     });
     try {
-      if (input?.workspaceAppId) {
-        await appApi.releaseEmbeddedWindow({ workspaceAppId: input.workspaceAppId });
-      } else {
-        await appApi.releaseEmbeddedWindow();
-      }
+      await appApi.releaseEmbeddedWindow({ ...input, throughPreviewSeq });
     } catch (error) {
-      set({
-        appError: toRawCommandError(error),
-      });
+      if (exitSeq === embedPreviewSeq) {
+        set({ appError: toRawCommandError(error) });
+      }
     }
   },
 
@@ -803,6 +818,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
 
   reset() {
     workspaceAppsRequestSeq += 1;
+    installedAppsRequestSeq += 1;
     embedPreviewSeq += 1;
     set({ ...initialWorkspaceAppStoreData });
   },

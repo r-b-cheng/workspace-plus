@@ -1,6 +1,8 @@
 pub mod commands;
 pub mod domain;
 pub mod errors;
+#[cfg(target_os = "macos")]
+mod menu_search;
 pub mod platform;
 pub mod services;
 pub mod storage;
@@ -27,7 +29,7 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        commands::settings::emit_quick_switch_open(app);
+                        commands::settings::open_quick_switch(app);
                     }
                 })
                 .build(),
@@ -68,7 +70,19 @@ pub fn run() {
             commands::canvas::delete_canvas_node,
             commands::settings::get_app_settings,
             commands::settings::update_app_settings,
+            #[cfg(target_os = "macos")]
+            menu_search::enable_menu_search,
+            #[cfg(target_os = "macos")]
+            menu_search::show_main_workspace,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run Workspace Hub");
+        .build(tauri::generate_context!())
+        .expect("failed to build Workspace Hub")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if matches!(_event, tauri::RunEvent::Reopen { .. }) {
+                if let Err(error) = menu_search::reopen(_app) {
+                    tracing::warn!(%error, "could not reopen Workspace Hub");
+                }
+            }
+        });
 }
