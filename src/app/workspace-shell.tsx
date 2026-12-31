@@ -165,6 +165,7 @@ export function WorkspaceShell() {
       return;
     }
     await deleteWorkspace(deleteWorkspaceId);
+    if (useCanvasStore.getState().workspaceId === deleteWorkspaceId) clearCanvas();
     const nextId = useWorkspaceStore.getState().selectedWorkspaceId;
     if (nextId) {
       await Promise.all([loadWorkspaceApps(nextId), loadCanvas(nextId)]);
