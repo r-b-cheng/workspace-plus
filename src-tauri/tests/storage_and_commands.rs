@@ -320,6 +320,14 @@ fn canvas_scene_roundtrip_drops_renderer_fields() {
                 "height": 90.0,
                 "color": "#176bff",
                 "fill": null
+            },
+            {
+                "id": "label", "type": "text", "x": 10, "y": 20,
+                "text": "  第一行\n第二行  ", "fontSize": 21, "color": "#345678"
+            },
+            {
+                "id": "invalid-font", "type": "text", "x": 50, "y": 55,
+                "text": "旧字体", "fontFamily": "missing"
             }
         ]
     }))
@@ -330,8 +338,8 @@ fn canvas_scene_roundtrip_drops_renderer_fields() {
         .unwrap();
 
     let loaded = env.service.get_canvas(&workspace.id).unwrap();
-    assert_eq!(loaded.scene.version, 1);
-    assert_eq!(loaded.scene.elements.len(), 3);
+    assert_eq!(loaded.scene.version, 2);
+    assert_eq!(loaded.scene.elements.len(), 5);
     assert_eq!(
         loaded.scene.elements[0],
         CanvasSceneElement::Path(CanvasScenePathElement {
@@ -378,6 +386,21 @@ fn canvas_scene_roundtrip_drops_renderer_fields() {
     };
     assert!(!stored.contains("selected"));
     assert!(!stored.contains("dragging"));
+    let mut migrated = serde_json::from_str::<serde_json::Value>(&stored).unwrap();
+    let elements = &mut migrated["elements"];
+    assert_eq!(elements[3]["fontFamily"], "sans");
+    assert_eq!(elements[4]["fontFamily"], "sans");
+    assert_eq!(elements[4]["text"], "旧字体");
+    elements[3]["fontFamily"] = "mono".into();
+    elements[4]["fontFamily"] = "serif".into();
+    elements[2]["fill"] = "#ffe8aa".into();
+    elements[2]["strokeWidth"] = 4.5.into();
+    let edited = CanvasScene::from_json_value(&migrated);
+    env.service
+        .save_canvas(&workspace.id, vec![], vec![], Some(edited))
+        .unwrap();
+    let reloaded = env.service.get_canvas(&workspace.id).unwrap();
+    assert_eq!(serde_json::to_value(reloaded.scene).unwrap(), migrated);
 }
 
 #[test]

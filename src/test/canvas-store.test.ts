@@ -147,7 +147,7 @@ describe('canvas store 工作区隔离与保存重试', () => {
       workspaceId: 'ws-1',
       nodes: [expect.objectContaining({ id: 'n-1', contentMarkdown: '修改' }), expect.objectContaining({ id: 'n-2' })],
       edges: [expect.objectContaining({ id: 'e-1' })],
-      scene: persisted.scene,
+      scene: { ...persisted.scene, version: 2 },
     });
   });
 
@@ -429,7 +429,7 @@ describe('canvas store 工作区隔离与保存重试', () => {
           metadataJson: '{"markerEnd":"arrowclosed","sourceHandle":"right","targetHandle":"left"}',
         }),
       ],
-      scene: { version: 1, elements: [] },
+      scene: { version: 2, elements: [] },
     });
     expect(useCanvasStore.getState().saveStatus).toBe('saved');
   });

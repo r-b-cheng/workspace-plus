@@ -1,0 +1,94 @@
+import type { Viewport } from '@xyflow/react';
+import { useLayoutEffect, useRef, useState } from 'react';
+
+import type { CanvasSceneTextElement } from '@/lib/types';
+import { drawingTextLayout } from '../drawing-text';
+
+export type TextDraft = {
+  element: CanvasSceneTextElement;
+  caret: number;
+};
+
+type TextEditorProps = {
+  draft: TextDraft;
+  viewport: Viewport;
+  color: string;
+  onChange: (text: string) => void;
+  onFinish: (text: string, returnFocus: boolean) => void;
+};
+
+export function DrawingTextEditor({ draft, viewport, color, onChange, onFinish }: TextEditorProps) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const returnFocus = useRef(false);
+  const opening = useRef(true);
+  const { element, caret } = draft;
+  const [text, setText] = useState(element.text);
+  const layout = drawingTextLayout({ ...element, text });
+
+  useLayoutEffect(() => {
+    const editor = input.current;
+    if (!editor) return;
+    editor.focus({ preventScroll: true });
+    editor.setSelectionRange(caret, caret);
+    // WebKit can blur a newly focused textarea during the opening click.
+    const frame = requestAnimationFrame(() => {
+      if (opening.current && document.activeElement !== editor) editor.focus({ preventScroll: true });
+      opening.current = false;
+    });
+    // Canvas drag handlers cancel the browser's normal focus change.
+    function blurOutside(event: PointerEvent) {
+      opening.current = false;
+      if (event.target !== editor) editor?.blur();
+    }
+    document.addEventListener('pointerdown', blurOutside, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('pointerdown', blurOutside, true);
+    };
+  }, [caret]);
+
+  return (
+    <textarea
+      ref={input}
+      data-testid="canvas-drawing-text-input"
+      className="canvas-drawing-text-input nodrag nopan nowheel"
+      aria-label="编辑绘图文字"
+      title="Enter 换行，Esc 完成编辑"
+      wrap="off"
+      defaultValue={element.text}
+      style={{
+        left: element.x * viewport.zoom + viewport.x,
+        top: element.y * viewport.zoom + viewport.y,
+        transform: `scale(${viewport.zoom})`,
+        width: Math.ceil(layout.width) + 3,
+        height: layout.height,
+        fontFamily: layout.family,
+        fontSize: layout.fontSize,
+        lineHeight: `${layout.lineHeight}px`,
+        color,
+      }}
+      onChange={(event) => {
+        opening.current = false;
+        setText(event.target.value);
+        onChange(event.target.value);
+      }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onBlur={(event) => {
+        if (!opening.current) onFinish(event.target.value, returnFocus.current);
+      }}
+      onKeyDown={(event) => {
+        opening.current = false;
+        event.stopPropagation();
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+        if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
+          event.preventDefault();
+          returnFocus.current = true;
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}

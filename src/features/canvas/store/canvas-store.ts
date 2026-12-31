@@ -489,7 +489,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       next.set(element.id, element);
     }
     set({
-      scene: { version: 1, elements: [...next.values()] },
+      scene: { ...state.scene, elements: [...next.values()] },
     });
     markDirty(set);
     get().scheduleSave();
@@ -506,7 +506,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       return;
     }
     set({
-      scene: { version: 1, elements },
+      scene: { ...state.scene, elements },
       selectedElementIds: get().selectedElementIds.filter((id) => !remove.has(id)),
     });
     markDirty(set);
