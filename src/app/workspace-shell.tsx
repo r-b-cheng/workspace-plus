@@ -264,7 +264,7 @@ export function WorkspaceShell() {
             className="mx-4 max-h-20 shrink-0 overflow-auto rounded-lg bg-destructive/10 px-3 py-2 text-sm break-words text-destructive"
             data-testid={isWindowClosedError(appError) ? 'window-closed-banner' : 'app-error-banner'}
           >
-            {appError.message}
+            {isWindowClosedError(appError) ? '当前任务没有可用窗口，可以重新打开。' : appError.message}
           </p>
         )}
 
