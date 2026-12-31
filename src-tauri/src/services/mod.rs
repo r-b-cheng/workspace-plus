@@ -562,7 +562,7 @@ impl AppService {
         );
         hint.exclude_window_ids = exclude_window_ids;
 
-        let windows = match self.adapter.list_windows(&ListWindowsRequest::default()) {
+        let windows = match self.adapter.list_windows(&self.desktop_request()?) {
             Ok(windows) => windows,
             Err(_) => Vec::new(),
         };
@@ -716,8 +716,15 @@ impl AppService {
         storage::native_window_list_dto(&conn, workspace_app_id)
     }
 
+    fn desktop_request(&self) -> Result<ListWindowsRequest, AppError> {
+        Ok(ListWindowsRequest {
+            bound_ids: self.running_bound_opaque_ids()?.into_iter().collect(),
+            ..Default::default()
+        })
+    }
+
     pub fn refresh_workspace_app_windows(&self, workspace_app_id: &str) -> Result<(), AppError> {
-        let desktop = match self.adapter.list_windows(&ListWindowsRequest::default()) {
+        let desktop = match self.adapter.list_windows(&self.desktop_request()?) {
             Ok(windows) => windows,
             Err(_) => return Ok(()),
         };

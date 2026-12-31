@@ -369,12 +369,15 @@ impl AppService {
     /// Verify ownership before the first app list is returned. A window ID can
     /// be reused after a reboot, including by another task's application.
     pub(super) fn restore_window_status(&self) -> Result<(), AppError> {
-        let mut conn = self.lock_db()?;
-        let ids = storage::workspace_app_restore_ids(&conn)?;
+        let ids = storage::workspace_app_restore_ids(&*self.lock_db()?)?;
         if ids.is_empty() {
             return Ok(());
         }
-        let desktop = self.adapter.list_windows(&Default::default()).unwrap_or_default();
+        let Ok(desktop) = self.adapter.list_windows(&self.desktop_request()?) else {
+            // Failed enumeration cannot prove that a bound window disappeared.
+            return Ok(());
+        };
+        let mut conn = self.lock_db()?;
         let live: HashMap<_, _> = desktop.iter()
             .map(|window| (window.native_window_id.as_str(), window))
             .collect();
@@ -546,8 +549,7 @@ impl AppService {
             return Ok(preview_gone);
         }
 
-        let desktop = match self.adapter.list_windows(&crate::platform::ListWindowsRequest::default())
-        {
+        let desktop = match self.adapter.list_windows(&self.desktop_request()?) {
             Ok(windows) => windows,
             Err(_) => return Ok(preview_gone),
         };
