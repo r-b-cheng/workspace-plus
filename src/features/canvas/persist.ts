@@ -81,6 +81,7 @@ export type CanvasFlowData = {
   updatedAt?: string;
   imageUrl?: string;
   imageMissing?: boolean;
+  workspaceAppId?: string;
 };
 
 export type CanvasFlowNode = Node<CanvasFlowData>;
@@ -187,7 +188,9 @@ export function toPersistedCanvasNode(node: PersistableFlowNode, _workspaceId: s
 }
 
 export function fromPersistedCanvasNode(node: CanvasNode): CanvasFlowNode {
-  const type = flowNodeType(node.nodeType);
+  const studioCard = (node.nodeType === 'sticky' || node.nodeType === 'todo')
+    && parseNodeMetadataRecord(node.metadataJson).kind === 'studio-card';
+  const type = studioCard ? 'studioCard' : flowNodeType(node.nodeType);
   const width = node.width ?? (type === 'image' ? DEFAULT_IMAGE_WIDTH : DEFAULT_MARKDOWN_WIDTH);
   const height = node.height ?? (type === 'image' ? DEFAULT_IMAGE_HEIGHT : DEFAULT_MARKDOWN_HEIGHT);
 
