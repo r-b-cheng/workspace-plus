@@ -199,6 +199,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
   function finishText(text: string, returnFocus: boolean) {
     if (!textDraft) return;
     const { element } = textDraft;
+    if (!text) removeSceneElements([element.id]);
     onSelectElements(text ? [element.id] : [], returnFocus);
     setTextDraft(null);
   }
@@ -518,7 +519,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     }
     if (element.type === 'text') {
       svgRef.current?.focus({ preventScroll: true });
-      textHit.current = { id, caret: textCaretAt(element, flowPoint(event)) };
+      textHit.current = { id, caret: textCaretAt(element, flowPoint(event), event.currentTarget) };
     }
     if (event.shiftKey) {
       event.preventDefault();
@@ -574,7 +575,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     }
     event.preventDefault();
     event.stopPropagation();
-    openTextDraft(element.x, element.y, element, textCaretAt(element, flowPoint(event)));
+    openTextDraft(element.x, element.y, element, textCaretAt(element, flowPoint(event), event.currentTarget));
   };
 
   const previewShape = draft ? elementFromDraft(draft, 'draft-preview') : null;
@@ -683,7 +684,6 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
                 // Keep the debounced workspace snapshot current even if the
                 // editor is unmounted by a task switch without a blur event.
                 if (text) upsertSceneElements([{ ...textDraft.element, text }]);
-                else removeSceneElements([textDraft.element.id]);
               }}
               onFinish={finishText}
             />,

@@ -11,6 +11,7 @@ const viewport = { x: 0, y: 0, zoom: 1 };
 vi.mock('@xyflow/react', async (importOriginal) => ({
   ...await importOriginal<typeof import('@xyflow/react')>(),
   useViewport: () => viewport,
+  useStore: (select: (size: { width: number; height: number }) => number) => select({ width: 800, height: 600 }),
   useReactFlow: () => ({
     screenToFlowPosition: ({ x, y }: { x: number; y: number }) => ({
       x: (x - viewport.x) / viewport.zoom,
@@ -125,6 +126,47 @@ describe('绘图文字编辑', () => {
     fireEvent.pointerUp(window, point(60, 150));
     expect(store().scene.elements).toEqual([{ ...label, x: 50, y: 140 }]);
     expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('清空再输入保留文字层级，清空后直接完成才移除文字', () => {
+    const cover = { type: 'rect', id: 'cover', x: 20, y: 100, width: 10, height: 10 } as const;
+    mount(label, cover);
+    clickElement('t', 40, 120);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    fireEvent.change(editor(), { target: { value: '' } });
+    fireEvent.change(editor(), { target: { value: '替换' } });
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    expect(store().scene.elements).toEqual([{ ...label, text: '替换' }, cover]);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    fireEvent.change(editor(), { target: { value: '' } });
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    expect(store().scene.elements).toEqual([cover]);
+  });
+
+  it('从右到左文字按显示顺序命中，包括夹在拉丁文字中的反向片段', () => {
+    mount({ ...label, text: 'אבג\nAאבB' });
+    clickElement('t', 21, 110);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(editor().selectionStart).toBe(3);
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    const group = screen.getByTestId('canvas-drawing-element-t');
+    Object.assign(group.querySelectorAll('tspan')[1], {
+      getNumberOfChars: () => 4,
+      getStartPositionOfChar: (i: number) => ({ x: [20, 80, 60, 80][i] }),
+      getEndPositionOfChar: (i: number) => ({ x: [40, 60, 40, 100][i] }),
+    });
+    fireEvent.doubleClick(group, point(42, 135));
+    expect(editor().selectionStart).toBe('אבג\nAאב'.length);
+  });
+
+  it('靠近右下角的编辑框限制在缩放后的可见区域内，保存仍沿用原坐标', () => {
+    viewport.zoom = 2;
+    mount({ ...label, x: 390, y: 295 });
+    fireEvent.doubleClick(screen.getByTestId('canvas-drawing-element-t'), point(391, 296));
+    fireEvent.change(editor(), { target: { value: '很长的一行文字\n第二行\n第三行' } });
+    expect(editor()).toHaveStyle({ top: '544px', left: '636px', width: '80px', height: '26px', transform: 'scale(2)' });
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    expect(store().scene.elements[0]).toMatchObject({ x: 390, y: 295, text: '很长的一行文字\n第二行\n第三行' });
   });
 
   it('更换选区丢弃旧命中，空行点击定位行首，点击其他对象会结束编辑', () => {

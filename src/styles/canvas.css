@@ -34,13 +34,13 @@
   position: absolute;
   z-index: 11;
   transform-origin: top left;
-  min-width: 4em;
   padding: 0;
   border: none;
   outline: 1px solid var(--studio-blue);
   outline-offset: 3px;
   background: var(--card);
-  overflow: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
   resize: none;
   white-space: pre;
   tab-size: 1;

@@ -1,4 +1,4 @@
-import type { Viewport } from '@xyflow/react';
+import { useStore, type Viewport } from '@xyflow/react';
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import type { CanvasSceneTextElement } from '@/lib/types';
@@ -17,6 +17,14 @@ type TextEditorProps = {
   onFinish: (text: string, returnFocus: boolean) => void;
 };
 
+// Keep the origin in place until even a single line would be clipped.
+// Beyond that, scroll the textarea without changing the saved coordinates.
+function editorAxis(origin: number, extent: number, minimum: number, available: number, zoom: number) {
+  if (!available) return { position: origin, size: extent };
+  const position = Math.max(4, Math.min(origin, available - minimum * zoom - 4));
+  return { position, size: Math.min(extent, Math.max(1, (available - position - 4) / zoom)) };
+}
+
 export function DrawingTextEditor({ draft, viewport, color, onChange, onFinish }: TextEditorProps) {
   const input = useRef<HTMLTextAreaElement>(null);
   const returnFocus = useRef(false);
@@ -24,6 +32,12 @@ export function DrawingTextEditor({ draft, viewport, color, onChange, onFinish }
   const { element, caret } = draft;
   const [text, setText] = useState(element.text);
   const layout = drawingTextLayout({ ...element, text });
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  const { zoom, x, y } = viewport;
+  const minWidth = layout.fontSize * 4;
+  const horizontal = editorAxis(element.x * zoom + x, Math.max(minWidth, Math.ceil(layout.width) + 3), minWidth, width, zoom);
+  const vertical = editorAxis(element.y * zoom + y, layout.height, layout.lineHeight, height, zoom);
 
   useLayoutEffect(() => {
     const editor = input.current;
@@ -57,11 +71,11 @@ export function DrawingTextEditor({ draft, viewport, color, onChange, onFinish }
       wrap="off"
       defaultValue={element.text}
       style={{
-        left: element.x * viewport.zoom + viewport.x,
-        top: element.y * viewport.zoom + viewport.y,
-        transform: `scale(${viewport.zoom})`,
-        width: Math.ceil(layout.width) + 3,
-        height: layout.height,
+        left: horizontal.position,
+        top: vertical.position,
+        transform: `scale(${zoom})`,
+        width: horizontal.size,
+        height: vertical.size,
         fontFamily: layout.family,
         fontSize: layout.fontSize,
         lineHeight: `${layout.lineHeight}px`,
