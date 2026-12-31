@@ -289,7 +289,9 @@ export function WorkspaceShell() {
                 workspaceName={selectedWorkspace.name}
                 previewActive={workspaceView === 'preview'}
                 workspaceApps={workspaceApps}
-                pendingAppIds={pendingWorkspaceAppIds}
+                pendingAppIds={[...pendingWorkspaceAppIds, ...workspaceApps
+                  .filter((app) => launchingInstalledAppIds.includes(app.installedAppId))
+                  .map((app) => app.id)]}
                 onActivateApp={activateWorkspaceApp}
                 onReopenApp={reopenWorkspaceApp}
                 onRemoveApp={handleRemoveApp}

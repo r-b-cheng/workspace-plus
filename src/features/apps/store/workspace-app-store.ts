@@ -285,6 +285,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
   },
 
   async addAndLaunchApp(workspaceId, installedAppId) {
+    if (get().launchingInstalledAppIds.includes(installedAppId)) return null;
     set({
       launchingInstalledAppIds: uniqueIds(get().launchingInstalledAppIds, installedAppId),
       appError: null,
