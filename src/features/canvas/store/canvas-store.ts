@@ -116,7 +116,11 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let hydrateSeq = 0;
 let pendingImageImports = 0;
 let imageImportGeneration = 0;
-let imageImportWaiters: Array<() => void> = [];
+let imageImportWaiters: Array<(success: boolean) => void> = [];
+
+function nextImageImportResult() {
+  return new Promise<boolean>((resolve) => imageImportWaiters.push(resolve));
+}
 
 function toCommandError(error: unknown): CommandError {
   if (error instanceof AppApiError) {
@@ -142,6 +146,22 @@ function nextZIndex(nodes: CanvasNode[]): number {
 function markDirty(set: (partial: Partial<CanvasStoreData>) => void) {
   dirtyRevision += 1;
   set({ dirty: true });
+}
+
+// A native close can arrive before the save debounce, or during an asset write.
+// Recheck after each await since another edit may have arrived in the meantime.
+export async function flushCanvasBeforeClose(): Promise<boolean> {
+  const state = useCanvasStore.getState;
+  while (pendingImageImports > 0 || state().dirty) {
+    if (pendingImageImports > 0) {
+      if (!await nextImageImportResult()) return false;
+      continue;
+    }
+    if (!hasHydratedCanvas(state())) return false;
+    await state().flushSave();
+    if (state().saveStatus === 'save-failed') return false;
+  }
+  return true;
 }
 
 // The outgoing canvas can still be flushed while a workspace switch blocks edits.
@@ -178,7 +198,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       const outgoingSeq = canvasRequestSeq;
       set({ canvasLoading: true, canvasError: null });
       while (pendingImageImports > 0) {
-        await new Promise<void>((resolve) => imageImportWaiters.push(resolve));
+        await nextImageImportResult();
         if (outgoingSeq !== canvasRequestSeq || get().workspaceId !== previous.workspaceId) {
           return;
         }
@@ -250,7 +270,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
   clearCanvas() {
     imageImportGeneration += 1;
     pendingImageImports = 0;
-    for (const resolve of imageImportWaiters) resolve();
+    for (const resolve of imageImportWaiters) resolve(false);
     imageImportWaiters = [];
     canvasRequestSeq += 1;
     hydrateSeq += 1;
@@ -544,6 +564,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     }
     const importGeneration = imageImportGeneration;
     pendingImageImports += 1;
+    let success = false;
     try {
       assertImageSize(file);
       const contentBase64 = await blobToBase64(file);
@@ -583,6 +604,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       });
       markDirty(set);
       get().scheduleSave();
+      success = true;
       return node;
     } catch (error) {
       if (!stillActive()) {
@@ -593,8 +615,8 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     } finally {
       if (importGeneration === imageImportGeneration) {
         pendingImageImports -= 1;
-        if (pendingImageImports === 0) {
-          for (const resolve of imageImportWaiters) resolve();
+        if (!success || pendingImageImports === 0) {
+          for (const resolve of imageImportWaiters) resolve(success);
           imageImportWaiters = [];
         }
       }

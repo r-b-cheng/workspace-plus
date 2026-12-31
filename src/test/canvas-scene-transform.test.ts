@@ -117,6 +117,8 @@ describe('scene-transform', () => {
 
   it('合并多块包围盒', () => {
     expect(unionBoundingBoxes([])).toBeNull();
+    expect(unionBoundingBoxes([{ x: 3000, y: -20, width: 100, height: 0 }]))
+      .toEqual({ x: 3000, y: -20, width: 100, height: 1 });
     expect(
       unionBoundingBoxes([
         { x: 0, y: 0, width: 10, height: 8 },

@@ -29,10 +29,11 @@ export function unionBoundingBoxes(boxes: BoundingBox[]): BoundingBox | null {
     maxX = Math.max(maxX, box.x + box.width);
     maxY = Math.max(maxY, box.y + box.height);
   }
-  if (!Number.isFinite(minX) || !Number.isFinite(minY) || maxX <= minX || maxY <= minY) {
+  if (![minX, minY, maxX, maxY].every(Number.isFinite) || maxX < minX || maxY < minY) {
     return null;
   }
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  // A horizontal or vertical stroke alone still has a location to fit.
+  return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
 }
 
 export type BoxHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';

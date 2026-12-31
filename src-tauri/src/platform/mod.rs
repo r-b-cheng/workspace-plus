@@ -124,6 +124,8 @@ pub struct LaunchResult {
 #[serde(rename_all = "camelCase")]
 pub struct ListWindowsRequest {
     pub installed_app_id: Option<String>,
+    #[serde(skip)]
+    pub bound_ids: std::collections::HashSet<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -3,6 +3,8 @@ pub mod domain;
 pub mod errors;
 #[cfg(target_os = "macos")]
 mod menu_search;
+#[cfg(target_os = "macos")]
+mod macos_quit;
 pub mod platform;
 pub mod services;
 pub mod storage;
@@ -35,6 +37,8 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            macos_quit::install(app.handle())?;
             let app_data = app.path().app_data_dir().map_err(|err| err.to_string())?;
             let service = AppService::open(app_data, crate::platform::default_adapter())
                 .map_err(|err| err.to_string())?;

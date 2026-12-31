@@ -234,6 +234,10 @@ fn process_path_for_pid(pid: u32) -> Option<String> {
 }
 
 pub fn list_top_level_windows() -> Result<Vec<PlatformWindow>, PlatformError> {
+    list_windows_including_bound(&HashSet::new())
+}
+
+pub fn list_windows_including_bound(bound: &HashSet<String>) -> Result<Vec<PlatformWindow>, PlatformError> {
     let self_pid = std::process::id();
     let info = unsafe {
         CGWindowListCopyWindowInfo(
@@ -256,7 +260,7 @@ pub fn list_top_level_windows() -> Result<Vec<PlatformWindow>, PlatformError> {
         if item.is_null() {
             continue;
         }
-        let Some(window) = describe_window(item, self_pid, &mut path_cache, registered_executable)
+        let Some(window) = describe_window(item, self_pid, bound, &mut path_cache, registered_executable)
         else {
             continue;
         };
@@ -268,6 +272,7 @@ pub fn list_top_level_windows() -> Result<Vec<PlatformWindow>, PlatformError> {
 fn describe_window(
     dict: CfTypeRef,
     self_pid: u32,
+    bound: &HashSet<String>,
     path_cache: &mut std::collections::HashMap<u32, Option<String>>,
     appkit_path: impl FnOnce(u32) -> Option<String>,
 ) -> Option<PlatformWindow> {
@@ -283,12 +288,15 @@ fn describe_window(
     if window_number == 0 {
         return None;
     }
+    let native_window_id = encode_macos_window_id(pid, window_number);
     let title = dict_string(dict, "kCGWindowName")
         .filter(|title| !title.trim().is_empty())
         .or_else(|| {
             // macOS can redact titles. Avoid counting the many offscreen,
             // unnamed backing windows that browsers also own.
-            if dict_value(dict, "kCGWindowIsOnscreen")? != unsafe { kCFBooleanTrue } {
+            if !bound.contains(&native_window_id)
+                && dict_value(dict, "kCGWindowIsOnscreen")? != unsafe { kCFBooleanTrue }
+            {
                 return None;
             }
             dict_string(dict, "kCGWindowOwnerName")
@@ -300,7 +308,7 @@ fn describe_window(
         .or_insert_with(|| appkit_path(pid).or_else(|| process_path_for_pid(pid)))
         .clone();
     Some(PlatformWindow {
-        native_window_id: encode_macos_window_id(pid, window_number),
+        native_window_id,
         process_id: Some(pid),
         title,
         process_path,
@@ -405,7 +413,7 @@ fn find_pid_for_target(target: &ResolvedMacosTarget) -> Option<u32> {
 
 pub fn focus_window(native_window_id: &str) -> Result<FocusWindowResult, PlatformError> {
     let key = decode_macos_window_id(native_window_id).ok_or_else(closed_window_error)?;
-    let current = list_top_level_windows()?;
+    let current = list_windows_including_bound(&HashSet::from([native_window_id.to_owned()]))?;
     let Some(found) = current.iter().find(|window| {
         decode_macos_window_id(&window.native_window_id).as_ref() == Some(&key)
     }) else {
@@ -627,13 +635,25 @@ mod tests {
         let info = window_info(74, 0, Some("Minimized"), false);
         let mut cache = HashMap::new();
         let pid = std::process::id();
-        assert!(describe_window(info.as_CFTypeRef(), pid, &mut cache, |_| None).is_none());
-        let window = describe_window(info.as_CFTypeRef(), 1, &mut cache, |_| None).unwrap();
+        let bound = HashSet::new();
+        assert!(describe_window(info.as_CFTypeRef(), pid, &bound, &mut cache, |_| None).is_none());
+        let window = describe_window(info.as_CFTypeRef(), 1, &bound, &mut cache, |_| None).unwrap();
         assert_eq!(window.title, "Minimized");
         assert_eq!(
             window.process_path.unwrap(),
             process_path_for_pid(pid).unwrap()
         );
+    }
+
+    #[test]
+    fn redacted_offscreen_window_is_only_reported_for_an_existing_binding() {
+        let info = window_info(90, 0, None, false);
+        let id = encode_macos_window_id(std::process::id(), 90);
+        let mut cache = HashMap::new();
+        let bound = HashSet::from([id.clone()]);
+        let window = describe_window(info.as_CFTypeRef(), 1, &bound, &mut cache, |_| None).unwrap();
+        assert_eq!(window.native_window_id, id);
+        assert_eq!(window.title, "Browser");
     }
 
     #[test]
@@ -650,7 +670,7 @@ mod tests {
         ]
         .iter()
         .filter_map(|info| {
-            describe_window(info.as_CFTypeRef(), 1, &mut cache, |pid| {
+            describe_window(info.as_CFTypeRef(), 1, &HashSet::new(), &mut cache, |pid| {
                 assert_eq!(pid, std::process::id());
                 lookups += 1;
                 Some(path.into())

@@ -61,11 +61,11 @@ impl PlatformAdapter for MacOsPlatformAdapter {
 
     fn list_windows(
         &self,
-        _request: &ListWindowsRequest,
+        request: &ListWindowsRequest,
     ) -> Result<Vec<PlatformWindow>, PlatformError> {
         #[cfg(target_os = "macos")]
         {
-            native::list_top_level_windows()
+            native::list_windows_including_bound(&request.bound_ids)
         }
         #[cfg(not(target_os = "macos"))]
         {

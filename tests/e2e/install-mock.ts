@@ -386,6 +386,7 @@ export function installE2eMockInvoke() {
           workspaceId: workspaceId,
           nodes: nodes,
           edges: Array.isArray(args.edges) ? args.edges : [],
+          scene: structuredClone(args.scene ?? canvases[workspaceId]?.scene),
           updatedAt: isoNow(),
         };
         canvases[workspaceId] = saved;
@@ -395,6 +396,7 @@ export function installE2eMockInvoke() {
             return Object.assign({}, node);
           }),
           edges: saved.edges,
+          scene: saved.scene,
           updatedAt: saved.updatedAt,
         };
       }

@@ -877,6 +877,18 @@ pub fn native_window_list_running_process_ids(conn: &Connection) -> Result<Vec<u
     Ok(out)
 }
 
+pub fn workspace_app_restore_ids(conn: &Connection) -> Result<Vec<String>, AppError> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM workspace_apps
+         WHERE deleted_at IS NULL AND
+            (last_window_id IS NOT NULL OR status IN ('running', 'window_closed', 'focus_denied', 'launching')
+             OR id IN (SELECT workspace_app_id FROM native_windows
+                       WHERE status = 'running' AND deleted_at IS NULL))",
+    )?;
+    let rows = stmt.query_map([], |row| row.get(0))?;
+    collect_rows(rows)
+}
+
 pub fn workspace_app_list_liveness_ids(
     conn: &Connection,
     workspace_id: &str,
@@ -1558,4 +1570,3 @@ fn collect_rows<T>(
     }
     Ok(out)
 }
-

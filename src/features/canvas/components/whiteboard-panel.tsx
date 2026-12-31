@@ -45,8 +45,9 @@ import {
   type CanvasFlowData,
 } from '@/features/canvas/persist';
 import { boundingBox, unionBoundingBoxes } from '@/features/canvas/scene-transform';
+import { MAX_ZOOM, MIN_ZOOM, useWorkspaceViewport } from '@/features/canvas/workspace-viewport';
 import { canMutateCanvas, useCanvasStore } from '@/features/canvas/store/canvas-store';
-import type { WorkspaceApp } from '@/lib/types';
+import type { CanvasNode, WorkspaceApp } from '@/lib/types';
 import { appsForCanvas, resourceAppId, resourceBinding } from '../resource-layout';
 import { ResourceCardNode, ResourceContext, type ResourceActions } from './resource-card-node';
 import { StudioCardNode } from './studio-card-node';
@@ -229,6 +230,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
   const { screenToFlowPosition, getNodes, fitBounds, setViewport } = useReactFlow();
   const paneRef = useRef<HTMLDivElement>(null);
   const drawingLayerRef = useRef<DrawingLayerHandle>(null);
+  const viewportProps = useWorkspaceViewport(workspaceId);
   const drawing = drawingTool !== 'select';
   const blockCardDelete = hand || drawing || selectedElementIds.length > 0;
 
@@ -242,6 +244,9 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layoutResources, workspaceId, appIdsKey, resourcesReady]);
 
+  // Store edits replace only the changed node. Preserve React Flow identity
+  // for other cards so typing does not invalidate the whole board.
+  const flowByNode = useMemo(() => new WeakMap<CanvasNode, FlowNode<CanvasFlowData>>(), []);
   const mappedNodes = useMemo(() => {
     const active = new Set(appIds);
     const result: FlowNode<CanvasFlowData>[] = [];
@@ -249,6 +254,11 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
       if (node.workspaceId !== workspaceId) continue;
       const appId = resourceAppId(node);
       if (appId && !active.delete(appId)) continue;
+      const cached = flowByNode.get(node);
+      if (cached) {
+        result.push(cached);
+        continue;
+      }
       const flow = fromPersistedCanvasNode(node);
       if (appId) {
         flow.type = 'resource';
@@ -259,10 +269,11 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
         flow.data.imageUrl = assetUrls[node.assetId];
         flow.data.imageMissing = Boolean(missingAssets[node.assetId]);
       }
+      if (!node.assetId) flowByNode.set(node, flow);
       result.push(flow);
     }
     return result;
-  }, [appIds, assetUrls, missingAssets, productNodes, workspaceId]);
+  }, [appIds, assetUrls, flowByNode, missingAssets, productNodes, workspaceId]);
   const mappedEdges = useMemo(
     () => (storeWorkspaceId === workspaceId ? productEdges.map(fromPersistedCanvasEdge) : []),
     [productEdges, storeWorkspaceId, workspaceId],
@@ -516,6 +527,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
       data-canvas-drawing-tool={drawingTool}
     >
       <ReactFlow
+        {...viewportProps}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
@@ -544,8 +556,8 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
         }}
         deleteKeyCode={blockCardDelete || previewActive ? null : ['Backspace', 'Delete']}
         zoomOnDoubleClick={false}
-        minZoom={0.35}
-        maxZoom={2}
+        minZoom={MIN_ZOOM}
+        maxZoom={MAX_ZOOM}
         fitView={false}
         proOptions={{ hideAttribution: false }}
       >
@@ -575,9 +587,9 @@ function ZoomControls({ onFit }: { onFit: () => void }) {
   const { zoom } = useViewport();
   return (
     <div className="studio-zoom studio-glass nopan nodrag" role="group" aria-label="画布视图">
-      <button type="button" aria-label="缩小" disabled={zoom <= 0.35} onClick={() => void zoomOut()}><Minus /></button>
+      <button type="button" aria-label="缩小" disabled={zoom <= MIN_ZOOM} onClick={() => void zoomOut()}><Minus /></button>
       <span>{Math.round(zoom * 100)}%</span>
-      <button type="button" aria-label="放大" disabled={zoom >= 2} onClick={() => void zoomIn()}><Plus /></button>
+      <button type="button" aria-label="放大" disabled={zoom >= MAX_ZOOM} onClick={() => void zoomIn()}><Plus /></button>
       <i />
       <button type="button" aria-label="适合窗口" onClick={onFit}><Maximize /></button>
     </div>
