@@ -149,6 +149,35 @@ describe('资源卡片布局', () => {
     expect(store().layoutResources('ws-1', ['a', 'b'], 320, 'undo')).toBe(false);
   });
 
+  it('原生预览覆盖画布时不接收全局图片粘贴', () => {
+    const image = new File(['image'], 'draft.png', { type: 'image/png' });
+    const clipboardData = { files: [image], items: [] };
+    const { rerender } = render(<WhiteboardPanel workspaceId="ws-1" previewActive />);
+    const hiddenPaste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(hiddenPaste, 'clipboardData', { value: clipboardData });
+    fireEvent(window, hiddenPaste);
+    expect(hiddenPaste.defaultPrevented).toBe(false);
+    expect(store().nodes).toHaveLength(0);
+    rerender(<WhiteboardPanel workspaceId="ws-1" />);
+    const visiblePaste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(visiblePaste, 'clipboardData', { value: clipboardData });
+    fireEvent(window, visiblePaste);
+    expect(visiblePaste.defaultPrevented).toBe(true);
+  });
+
+  it('异步剪贴板读取期间进入预览，不把图片添加到隐藏画布', async () => {
+    let finishRead!: (items: unknown[]) => void;
+    const read = vi.fn().mockReturnValue(new Promise((resolve) => { finishRead = resolve; }));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read } });
+    const { rerender } = render(<WhiteboardPanel workspaceId="ws-1" />);
+    fireEvent.paste(window, { clipboardData: { files: [], items: [] } });
+    expect(read).toHaveBeenCalledTimes(1);
+    rerender(<WhiteboardPanel workspaceId="ws-1" previewActive />);
+    await act(async () => finishRead([{ types: ['image/png'], getType: () => Promise.resolve(new Blob(['image'], { type: 'image/png' })) }]));
+    expect(store().nodes).toHaveLength(0);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+  });
+
   it('读取失败时无法由资源列表或快捷键触发写入', async () => {
     vi.mocked(canvasApi.getCanvas).mockRejectedValueOnce(new Error('读取失败'));
     await store().loadCanvas('ws-1');
