@@ -169,14 +169,17 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       }
       const outgoingSeq = canvasRequestSeq;
       set({ canvasLoading: true, canvasError: null });
-      await get().flushSave();
-      const afterFlush = get();
-      if (outgoingSeq !== canvasRequestSeq || afterFlush.workspaceId !== previous.workspaceId) {
-        return;
-      }
-      if (afterFlush.saveStatus === 'save-failed' || afterFlush.dirty) {
-        set({ canvasLoading: false });
-        return;
+      // An image import started before the switch may finish during a write.
+      while (get().dirty) {
+        await get().flushSave();
+        const afterFlush = get();
+        if (outgoingSeq !== canvasRequestSeq || afterFlush.workspaceId !== previous.workspaceId) {
+          return;
+        }
+        if (afterFlush.saveStatus === 'save-failed') {
+          set({ canvasLoading: false });
+          return;
+        }
       }
     }
 
@@ -471,7 +474,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     }
     const workspaceId = state.workspaceId;
     const seq = canvasRequestSeq;
-    const stillActive = () => seq === canvasRequestSeq && canMutateCanvas(get());
+    const stillActive = () => seq === canvasRequestSeq && hasHydratedCanvas(get());
     if (!isImageFile(file)) {
       set({ canvasError: { code: 'Validation', message: '只支持图片文件。' } });
       return null;
