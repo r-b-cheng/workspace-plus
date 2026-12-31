@@ -1,21 +1,58 @@
-import { Plus, Search, Settings } from 'lucide-react';
+import { Moon, Plus, Search, Sun } from 'lucide-react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { useQuickSwitchStore } from '@/features/quick-switch';
 import { formatDisplayTime } from '@/lib/datetime';
-import type { CanvasSaveStatus, Workspace } from '@/lib/types';
+import type { CanvasSaveStatus } from '@/lib/types';
 
 type CurrentWorkspaceHeaderProps = {
-  workspace: Workspace;
-  contentQuery: string;
-  onContentQueryChange: (query: string) => void;
-  onAddApp: () => void;
-  onSettings: () => void;
+  children?: ReactNode;
+  onAddApp?: () => void;
+  appsLoading?: boolean;
   saveStatus?: CanvasSaveStatus;
   lastSavedAt?: string | null;
   onRetrySave?: () => void;
 };
+
+const themeKey = 'workspace-plus.theme';
+const darkScheme = '(prefers-color-scheme: dark)';
+
+function ThemeButton() {
+  const [theme, setTheme] = useState(() => window.localStorage.getItem(themeKey));
+  const [systemDark, setSystemDark] = useState(() => Boolean(window.matchMedia?.(darkScheme).matches));
+  const dark = theme ? theme === 'dark' : systemDark;
+
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.documentElement.classList.toggle('light', theme === 'light');
+    if (theme) return;
+
+    const media = window.matchMedia?.(darkScheme);
+    const onChange = (event: MediaQueryListEvent) => setSystemDark(event.matches);
+    media?.addEventListener('change', onChange);
+    return () => media?.removeEventListener('change', onChange);
+  }, [theme]);
+
+  const label = dark ? '切换为浅色模式' : '切换为深色模式';
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="rounded-full"
+      title={label}
+      aria-label={label}
+      onClick={() => {
+        const next = dark ? 'light' : 'dark';
+        setTheme(next);
+        window.localStorage.setItem(themeKey, next);
+      }}
+    >
+      {dark ? <Sun className="size-[19px]" /> : <Moon className="size-[19px]" />}
+    </Button>
+  );
+}
 
 function saveStatusLabel(status: CanvasSaveStatus, lastSavedAt?: string | null) {
   switch (status) {
@@ -31,66 +68,65 @@ function saveStatusLabel(status: CanvasSaveStatus, lastSavedAt?: string | null) 
 }
 
 export function CurrentWorkspaceHeader({
-  workspace,
-  contentQuery,
-  onContentQueryChange,
+  children,
   onAddApp,
-  onSettings,
+  appsLoading,
   saveStatus = 'idle',
   lastSavedAt,
   onRetrySave,
 }: CurrentWorkspaceHeaderProps) {
+  const openQuickSwitch = useQuickSwitchStore((state) => state.openPanel);
+
   return (
-    <header className="flex min-w-0 flex-wrap items-center justify-between gap-3.5 border-b border-border pb-[18px]">
-      <div className="min-w-0 max-w-full">
-        <h2 className="m-0 truncate text-lg font-semibold" data-testid="current-workspace-title">
-          {workspace.name}
-        </h2>
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground" data-testid="save-status" data-save-state={saveStatus}>
+    <header className="relative z-20 flex min-w-0 shrink-0 items-center gap-3 pt-4 pr-[18px] pb-2 pl-[22px] max-[1050px]:pl-2.5">
+      {children}
+      {saveStatus !== 'idle' && (
+        <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+          <span role="status" data-testid="save-status" data-save-state={saveStatus}>
             {saveStatusLabel(saveStatus, lastSavedAt)}
           </span>
-          {saveStatus === 'save-failed' ? (
+          {saveStatus === 'save-failed' && (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="h-7 px-2 text-xs"
+              className="h-7 rounded-full px-2 text-xs text-destructive"
               data-testid="retry-save-button"
               onClick={onRetrySave}
             >
               重试
             </Button>
-          ) : null}
+          )}
         </div>
+      )}
+      <div className="ml-auto flex shrink-0 items-center gap-3">
+        {appsLoading && <span role="status" className="text-xs text-muted-foreground">正在加载资源…</span>}
+        <div className="glass flex h-10 items-center gap-px rounded-full bg-card/80 px-[5px] shadow-md">
+          <ThemeButton />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="rounded-full"
+            aria-label="搜索与快速切换"
+            title="搜索与快速切换"
+            data-testid="quick-switch-open-button"
+            onClick={openQuickSwitch}
+          >
+            <Search className="size-[19px]" />
+          </Button>
+        </div>
+        {onAddApp && (
+          <Button
+            type="button"
+            className="h-10 rounded-full bg-[#0064d9] text-white shadow-[inset_0_2px_2px_#ffffff55,0_3px_9px_#0068f425] hover:bg-[#005cc7] has-[>svg]:px-[17px]"
+            data-testid="add-app-button"
+            onClick={onAddApp}
+          >
+            <Plus className="size-[18px]" /> 关联资源
+          </Button>
+        )}
       </div>
-      <Label
-        htmlFor="workspace-search-input"
-        className="flex min-w-0 w-full flex-1 items-center gap-2.5 rounded-lg border border-input bg-card px-3.5 py-2.5 font-normal"
-      >
-        <Search size={18} className="text-muted-foreground" />
-        <Input
-          id="workspace-search-input"
-          data-testid="workspace-search-input"
-          placeholder="搜索工作区内内容"
-          value={contentQuery}
-          onChange={(event) => onContentQueryChange(event.target.value)}
-          className="h-auto border-0 bg-transparent p-0 shadow-none focus-visible:border-transparent focus-visible:ring-0"
-        />
-      </Label>
-      <Button className="h-auto rounded-lg px-3.5 py-2.5" data-testid="add-app-button" onClick={onAddApp}>
-        <Plus size={18} />
-        添加软件
-      </Button>
-      <Button
-        variant="secondary"
-        className="h-auto rounded-lg border border-input px-3.5 py-2.5"
-        data-testid="workspace-settings-button"
-        onClick={onSettings}
-      >
-        <Settings size={18} />
-        设置
-      </Button>
     </header>
   );
 }
