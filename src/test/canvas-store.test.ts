@@ -257,6 +257,18 @@ describe('canvas store 工作区隔离与保存重试', () => {
     expect(useCanvasStore.getState().workspaceId).toBe('ws-2');
   });
 
+  it('退出等待图片写入时发生错误，干净画布也应保留报错供重试', async () => {
+    vi.mocked(canvasApi.getCanvas).mockResolvedValueOnce(mockCanvas({ workspaceId: 'ws-1' }));
+    vi.mocked(canvasApi.saveCanvasAsset).mockRejectedValueOnce(new Error('写入失败'));
+    const store = useCanvasStore.getState();
+    await store.loadCanvas('ws-1');
+    const importing = store.addImageFromFile(new File(['image'], 'shot.png', { type: 'image/png' }), 'clipboard');
+    expect(await flushCanvasBeforeClose()).toBe(false);
+    expect(await importing).toBeNull();
+    expect(useCanvasStore.getState().canvasError?.message).toBe('写入失败');
+    expect(await flushCanvasBeforeClose()).toBe(true);
+  });
+
   it('切换干净画布时等待已接受的图片写入后再保存', async () => {
     vi.mocked(canvasApi.getCanvas).mockImplementation(async ({ workspaceId }) => mockCanvas({ workspaceId }));
     let finishAsset!: (asset: Awaited<ReturnType<typeof canvasApi.saveCanvasAsset>>) => void;
