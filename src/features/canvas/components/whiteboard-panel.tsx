@@ -36,7 +36,7 @@ import { ImageCardNode } from '@/features/canvas/components/image-card-node';
 import { MarkdownCardNode } from '@/features/canvas/components/markdown-card-node';
 import { installCanvasE2eHooks } from '@/features/canvas/e2e-hooks';
 import { filesFromClipboardApi, filesFromClipboardData, isTypingTarget } from '@/features/canvas/clipboard-images';
-import { drawingClipboard } from '@/features/canvas/drawing-clipboard';
+import { drawingClipboard, hasDrawingFocus } from '@/features/canvas/drawing-clipboard';
 import {
   canvasEdgeArrowMarker,
   DEFAULT_CANVAS_EDGE_TYPE,
@@ -47,7 +47,7 @@ import {
 } from '@/features/canvas/persist';
 import { boundingBox, unionBoundingBoxes } from '@/features/canvas/scene-transform';
 import { MAX_ZOOM, MIN_ZOOM, useWorkspaceViewport } from '@/features/canvas/workspace-viewport';
-import { canMutateCanvas, useCanvasStore } from '@/features/canvas/store/canvas-store';
+import { beginImageImport, canMutateCanvas, useCanvasStore } from '@/features/canvas/store/canvas-store';
 import type { CanvasNode, WorkspaceApp } from '@/lib/types';
 import { appsForCanvas, resourceAppId, resourceBinding } from '../resource-layout';
 import { ResourceCardNode, ResourceContext, type ResourceActions } from './resource-card-node';
@@ -461,16 +461,11 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
     };
 
     const { enableCommand, onCopy, pasteDrawing, onDuplicate } = drawingClipboard(
-      () => {
-        const active = document.activeElement;
-        const pane = paneRef.current;
-        return isCurrentCanvas() && !hand && !!pane &&
-          (active === pane || (active instanceof SVGElement && pane.contains(active) && active.closest('.canvas-drawing-layer') !== null));
-      },
+      () => isCurrentCanvas() && !hand && hasDrawingFocus(paneRef.current),
       onSelectDrawingElements,
     );
 
-    const onPaste = (event: ClipboardEvent) => {
+    const onPaste = async (event: ClipboardEvent) => {
       if (event.defaultPrevented || !isCurrentCanvas()) {
         return;
       }
@@ -484,12 +479,19 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
         return;
       }
       if (pasteDrawing(event)) return;
-      void filesFromClipboardApi().then((fallback) => {
-        if (!isCurrentCanvas()) {
-          return;
+      const finishRead = beginImageImport();
+      let success = false;
+      try {
+        const fallback = await filesFromClipboardApi();
+        if (isCurrentCanvas()) placeClipboardImages(fallback);
+        success = true;
+      } catch {
+        if (isCurrentCanvas()) {
+          useCanvasStore.setState({ canvasError: { code: 'Validation', message: '无法读取剪贴板图片，请重新粘贴。' } });
         }
-        placeClipboardImages(fallback);
-      });
+      } finally {
+        finishRead(success);
+      }
     };
 
     window.addEventListener('beforecopy', enableCommand);

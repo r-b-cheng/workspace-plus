@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 
 import { snapArrowPoint } from '@/features/canvas/arrow-bindings';
 import { isTypingTarget } from '@/features/canvas/clipboard-images';
+import { hasDrawingFocus } from '@/features/canvas/drawing-clipboard';
 import { cryptoRandomId } from '@/features/canvas/persist';
 import {
   DEFAULT_SCENE_COLOR,
@@ -336,11 +337,10 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
         setDrawingTool('select');
         return;
       }
+      if (event.defaultPrevented || event.isComposing || isTypingTarget(event.target) ||
+          !hasDrawingFocus(svgRef.current?.closest('.workspace-canvas') ?? null)) return;
       const nudge = arrowNudge(event.key);
       if (nudge) {
-        if (isTypingTarget(event.target)) {
-          return;
-        }
         const state = useCanvasStore.getState();
         if (state.drawingTool !== 'select' || state.selectedElementIds.length === 0) {
           return;
@@ -353,9 +353,6 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
         return;
       }
       if (event.key !== 'Delete' && event.key !== 'Backspace') {
-        return;
-      }
-      if (isTypingTarget(event.target)) {
         return;
       }
       const ids = useCanvasStore.getState().selectedElementIds;

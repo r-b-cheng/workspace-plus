@@ -11,6 +11,13 @@ import type { CanvasSceneElement } from '@/lib/types';
 const PREFIX = 'workspace-plus:drawing:1:';
 const OFFSET = 20;
 
+export function hasDrawingFocus(pane: Element | null) {
+  const active = document.activeElement;
+  if (!pane || !active) return false;
+  return active === pane ||
+    (active instanceof SVGElement && pane.contains(active) && !!active.closest('.canvas-drawing-layer'));
+}
+
 function selectedElements() {
   const { scene, selectedElementIds } = useCanvasStore.getState();
   const ids = new Set(selectedElementIds);

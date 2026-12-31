@@ -69,20 +69,19 @@ export async function filesFromClipboardApi(): Promise<File[]> {
   if (!navigator.clipboard?.read) {
     return [];
   }
+  let items: ClipboardItems;
   try {
-    const items = await navigator.clipboard.read();
-    const files: File[] = [];
-    for (const item of items) {
-      const type = item.types.find((value) => value.startsWith('image/'));
-      if (!type) {
-        continue;
-      }
-      const blob = await item.getType(type);
-      const mime = blob.type.startsWith('image/') ? blob.type : type;
-      files.push(new File([blob], `pasted-image.${extensionForMime(mime)}`, { type: mime }));
-    }
-    return files;
+    items = await navigator.clipboard.read();
   } catch {
     return [];
   }
+  const files: File[] = [];
+  for (const item of items) {
+    const type = item.types.find((value) => value.startsWith('image/'));
+    if (!type) continue;
+    const blob = await item.getType(type);
+    const mime = blob.type.startsWith('image/') ? blob.type : type;
+    files.push(new File([blob], `pasted-image.${extensionForMime(mime)}`, { type: mime }));
+  }
+  return files;
 }

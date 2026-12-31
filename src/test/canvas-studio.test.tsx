@@ -6,11 +6,11 @@ import { canvasApi } from '@/features/api/canvas-api';
 import { WhiteboardPanel } from '@/features/canvas/components/whiteboard-panel';
 import { fromPersistedCanvasNode, productNodeFromInput } from '@/features/canvas/persist';
 import { missingResources, resourceAppId, resourceBinding, resourceGrid } from '@/features/canvas/resource-layout';
-import { useCanvasStore } from '@/features/canvas/store/canvas-store';
+import { flushCanvasBeforeClose, useCanvasStore } from '@/features/canvas/store/canvas-store';
 import { mockCanvas, mockCanvasNode, mockWorkspaceApp } from './fixtures';
 
 vi.mock('@/features/api/canvas-api', () => ({
-  canvasApi: { getCanvas: vi.fn(), saveCanvas: vi.fn() },
+  canvasApi: { getCanvas: vi.fn(), saveCanvas: vi.fn(), saveCanvasAsset: vi.fn() },
 }));
 
 const store = useCanvasStore.getState;
@@ -175,6 +175,34 @@ describe('资源卡片布局', () => {
     Object.defineProperty(visiblePaste, 'clipboardData', { value: clipboardData });
     fireEvent(window, visiblePaste);
     expect(visiblePaste.defaultPrevented).toBe(true);
+  });
+
+  it('退出等待系统剪贴板返回图片，写入资源和画布后才能关闭', async () => {
+    let finish!: (image: Blob) => void;
+    const image = new Promise<Blob>((resolve) => { finish = resolve; });
+    const getType = vi.fn(() => image);
+    const read = async () => [{ types: ['image/png'], getType }];
+    const previous = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read } });
+    try {
+      vi.mocked(canvasApi.saveCanvasAsset).mockResolvedValueOnce({
+        id: 'asset-1', assetType: 'canvas_image', fileName: 'shot.png', mimeType: 'image/png',
+        storagePath: 'asset-1.png', source: 'clipboard', createdAt: '2026-08-21T10:00:00Z',
+      });
+      render(<WhiteboardPanel workspaceId="ws-1" />);
+      fireEvent.paste(window, { clipboardData: { files: [], items: [] } });
+      await vi.waitFor(() => expect(getType).toHaveBeenCalledWith('image/png'));
+      const closing = flushCanvasBeforeClose();
+      await act(async () => {
+        finish(new Blob(['png'], { type: 'image/png' }));
+        expect(await closing).toBe(true);
+      });
+      expect(canvasApi.saveCanvas).toHaveBeenCalledWith(expect.objectContaining({
+        nodes: [expect.objectContaining({ assetId: 'asset-1' })],
+      }));
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: previous });
+    }
   });
 
   it('异步剪贴板读取期间进入预览，不把图片添加到隐藏画布', async () => {

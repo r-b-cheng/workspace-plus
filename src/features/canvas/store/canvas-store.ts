@@ -123,6 +123,20 @@ function nextImageImportResult() {
   return new Promise<boolean>((resolve) => imageImportWaiters.push(resolve));
 }
 
+// Track the clipboard read as well as each asset write it starts.
+export function beginImageImport() {
+  const generation = imageImportGeneration;
+  pendingImageImports += 1;
+  return (success: boolean) => {
+    if (generation !== imageImportGeneration) return;
+    pendingImageImports -= 1;
+    if (!success || pendingImageImports === 0) {
+      for (const resolve of imageImportWaiters) resolve(success);
+      imageImportWaiters = [];
+    }
+  };
+}
+
 function toCommandError(error: unknown): CommandError {
   if (error instanceof AppApiError) {
     return { code: error.code, message: userMessageForError(error) };
@@ -563,8 +577,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       set({ canvasError: { code: 'Validation', message: '只支持图片文件。' } });
       return null;
     }
-    const importGeneration = imageImportGeneration;
-    pendingImageImports += 1;
+    const finishImport = beginImageImport();
     let success = false;
     try {
       assertImageSize(file);
@@ -614,13 +627,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       set({ canvasError: toCommandError(error) });
       return null;
     } finally {
-      if (importGeneration === imageImportGeneration) {
-        pendingImageImports -= 1;
-        if (!success || pendingImageImports === 0) {
-          for (const resolve of imageImportWaiters) resolve(success);
-          imageImportWaiters = [];
-        }
-      }
+      finishImport(success);
     }
   },
 

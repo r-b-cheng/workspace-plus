@@ -126,17 +126,28 @@ it('输入、画布失焦和预览时避让快捷键，剪贴板混有图片时�
   expect(addImage).toHaveBeenCalledWith(image, 'clipboard', expect.anything());
   const input = document.createElement('textarea');
   pane.append(input);
-  for (const target of [input, screen.getByTestId('whiteboard-more-button')]) {
+  select('box', true);
+  const saved = store().scene;
+  const settings = document.createElement('button');
+  document.body.append(settings);
+  for (const target of [input, screen.getByTestId('whiteboard-more-button'), settings]) {
     target.focus();
     expect(fireEvent.copy(target, { clipboardData })).toBe(true);
     expect(fireEvent.paste(target, { clipboardData })).toBe(true);
     expect(fireEvent.keyDown(target, { key: 'd', metaKey: true })).toBe(true);
+    for (const key of ['ArrowRight', 'Backspace', 'Delete']) {
+      fireEvent.keyDown(target, { key });
+      expect(store().scene).toBe(saved);
+    }
   }
+  settings.remove();
   input.remove();
   pane.focus();
+  expect(fireEvent.keyDown(pane, { key: 'Backspace' })).toBe(false);
+  expect(store().scene.elements).toEqual([oval]);
   rerender(<WhiteboardPanel workspaceId="ws-1" previewActive />);
   expect(fireEvent.paste(pane, { clipboardData })).toBe(true);
-  expect(store().scene.elements).toHaveLength(3);
+  expect(store().scene.elements).toHaveLength(1);
 });
 
 it('绘制时双端预览，拖动端点离开后只解除该端，再次接近可重绑', () => {
