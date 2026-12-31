@@ -52,6 +52,11 @@ vi.mock('@/features/api/app-api', () => ({
   },
 }));
 
+async function openResourceManager(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByTestId('current-workspace-title'));
+  await user.click(screen.getByRole('button', { name: '管理关联资源' }));
+}
+
 function assertNoHwndOrForbiddenCopy() {
   const text = document.body.textContent ?? '';
   expect(text.toLowerCase()).not.toContain('hwnd');
@@ -101,9 +106,9 @@ describe('工作区预览模式', () => {
     vi.mocked(appApi.focusWorkspaceApp).mockResolvedValue(app);
 
     render(<WorkspaceShell />);
-    await screen.findByTestId('workspace-app-tab-wa-1');
+    await openResourceManager(user);
 
-    expect(screen.getByTestId('workspace-middle-pane')).toHaveAttribute('data-workspace-view', 'dispatcher');
+    expect(screen.getByTestId('workspace-surface')).toHaveAttribute('data-workspace-view', 'dispatcher');
     expect(screen.getByTestId('workspace-app-tab-preview-wa-1')).toHaveTextContent(EMBED_PREVIEW_ACTION);
 
     await user.click(screen.getByTestId('workspace-app-tab-wa-1'));
@@ -124,6 +129,7 @@ describe('工作区预览模式', () => {
     vi.mocked(appApi.focusWorkspaceApp).mockResolvedValue(app);
 
     render(<WorkspaceShell />);
+    await openResourceManager(user);
     await screen.findByTestId('workspace-app-card');
 
     await user.click(screen.getByTestId('workspace-app-activate-button'));
@@ -141,18 +147,19 @@ describe('工作区预览模式', () => {
   });
 
   it('未运行标签不显示预览', async () => {
+    const user = userEvent.setup();
     vi.mocked(appApi.listWorkspaceApps).mockResolvedValue([
       mockWorkspaceApp({ status: 'closed' }),
     ]);
 
     render(<WorkspaceShell />);
-    await screen.findByTestId('workspace-app-tab-wa-1');
+    await openResourceManager(user);
 
     expect(screen.queryByTestId('workspace-app-tab-preview-wa-1')).not.toBeInTheDocument();
     expect(appApi.embedWorkspaceAppWindow).not.toHaveBeenCalled();
   });
 
-  it('运行中标签点预览会调用 embed，成功后中间栏切到预览', async () => {
+  it('运行中标签点预览会调用 embed，成功后切到预览', async () => {
     const user = userEvent.setup();
     const app = mockWorkspaceApp({ status: 'running' });
     vi.mocked(appApi.listWorkspaceApps).mockResolvedValue([app]);
@@ -164,7 +171,7 @@ describe('工作区预览模式', () => {
     });
 
     render(<WorkspaceShell />);
-    await screen.findByTestId('workspace-app-tab-preview-wa-1');
+    await openResourceManager(user);
     await user.click(screen.getByTestId('workspace-app-tab-preview-wa-1'));
 
     await waitFor(() => {
@@ -175,7 +182,7 @@ describe('工作区预览模式', () => {
     expect(appApi.focusWorkspaceApp).not.toHaveBeenCalled();
 
     expect(await screen.findByTestId('embed-preview-host')).toBeInTheDocument();
-    expect(screen.getByTestId('workspace-middle-pane')).toHaveAttribute('data-workspace-view', 'preview');
+    expect(screen.getByTestId('workspace-surface')).toHaveAttribute('data-workspace-view', 'preview');
     expect(screen.getByTestId('embed-preview-host-surface').className).toMatch(/flex-1/);
     expect(screen.getByTestId('embed-preview-host-surface').className).toMatch(/min-h-0/);
     expect(screen.getByTestId('embed-preview-host-surface').className).toMatch(/pointer-events-none/);
@@ -199,14 +206,14 @@ describe('工作区预览模式', () => {
     });
 
     render(<WorkspaceShell />);
-    await screen.findByTestId('workspace-app-tab-preview-wa-1');
+    await openResourceManager(user);
     await user.click(screen.getByTestId('workspace-app-tab-preview-wa-1'));
 
     expect(await screen.findByTestId('app-error-banner')).toHaveTextContent(
       '浏览器或 Electron 窗口无法在本窗口预览。',
     );
     expect(screen.getByTestId('app-error-banner')).not.toHaveTextContent('输入不完整或格式不正确');
-    expect(screen.getByTestId('workspace-middle-pane')).toHaveAttribute('data-workspace-view', 'dispatcher');
+    expect(screen.getByTestId('workspace-surface')).toHaveAttribute('data-workspace-view', 'dispatcher');
     expect(screen.queryByTestId('embed-preview-host')).not.toBeInTheDocument();
     expect(screen.queryByTestId('workspace-overview')).not.toBeInTheDocument();
     expect(screen.getByTestId('workspace-app-card')).toBeInTheDocument();
@@ -227,7 +234,7 @@ describe('工作区预览模式', () => {
     vi.mocked(appApi.releaseEmbeddedWindow).mockResolvedValue({ released: true });
 
     render(<WorkspaceShell />);
-    await screen.findByTestId('workspace-app-tab-preview-wa-1');
+    await openResourceManager(user);
     await user.click(screen.getByTestId('workspace-app-tab-preview-wa-1'));
     expect(await screen.findByTestId('embed-preview-host')).toBeInTheDocument();
     await waitFor(() => {
@@ -241,7 +248,7 @@ describe('工作区预览模式', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('embed-preview-host')).not.toBeInTheDocument();
     });
-    expect(screen.getByTestId('workspace-middle-pane')).toHaveAttribute('data-workspace-view', 'dispatcher');
+    expect(screen.getByTestId('workspace-surface')).toHaveAttribute('data-workspace-view', 'dispatcher');
     expect(screen.queryByTestId('workspace-overview')).not.toBeInTheDocument();
     expect(screen.getByTestId('workspace-app-card')).toBeInTheDocument();
     expect(useWorkspaceAppStore.getState().embeddedWorkspaceAppId).toBeNull();
@@ -266,7 +273,7 @@ describe('工作区预览模式', () => {
     vi.mocked(appApi.focusWorkspaceApp).mockResolvedValue(second);
 
     render(<WorkspaceShell />);
-    await screen.findByTestId('workspace-app-tab-preview-wa-1');
+    await openResourceManager(user);
     await user.click(screen.getByTestId('workspace-app-tab-preview-wa-1'));
     expect(await screen.findByTestId('embed-preview-host')).toBeInTheDocument();
     await waitFor(() => {
@@ -289,7 +296,7 @@ describe('工作区预览模式', () => {
       expect(useWorkspaceAppStore.getState().embeddedWorkspaceAppId).toBe('wa-2');
     });
     expect(screen.getByTestId('workspace-app-tab-preview-wa-2')).toHaveTextContent(EXIT_EMBED_PREVIEW_LABEL);
-    expect(screen.getByTestId('workspace-middle-pane')).toHaveAttribute('data-workspace-view', 'preview');
+    expect(screen.getByTestId('workspace-surface')).toHaveAttribute('data-workspace-view', 'preview');
     assertNoHwndOrForbiddenCopy();
   });
 
@@ -323,7 +330,7 @@ describe('工作区预览模式', () => {
     vi.mocked(workspaceApi.setActiveWorkspace).mockResolvedValue(workspaceB);
 
     render(<WorkspaceShell />);
-    await screen.findByTestId('workspace-app-tab-preview-wa-1');
+    await openResourceManager(user);
     await user.click(screen.getByTestId('workspace-app-tab-preview-wa-1'));
     expect(await screen.findByTestId('embed-preview-host')).toBeInTheDocument();
 
@@ -334,7 +341,7 @@ describe('工作区预览模式', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('embed-preview-host')).not.toBeInTheDocument();
     });
-    expect(screen.getByTestId('workspace-middle-pane')).toHaveAttribute('data-workspace-view', 'dispatcher');
+    expect(screen.getByTestId('workspace-surface')).toHaveAttribute('data-workspace-view', 'dispatcher');
     expect(useWorkspaceAppStore.getState().embeddedWorkspaceAppId).toBeNull();
     expect(useWorkspaceAppStore.getState().pendingEmbedWorkspaceAppId).toBeNull();
     expect(useWorkspaceAppStore.getState().currentWorkspaceId).toBe('ws-2');

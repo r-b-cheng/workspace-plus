@@ -69,6 +69,8 @@ describe('窗口关闭提示与重开', () => {
     vi.mocked(appApi.focusWorkspaceApp).mockRejectedValue(new AppApiError('WindowClosed', 'gone'));
 
     render(<WorkspaceShell />);
+    await user.click(await screen.findByTestId('current-workspace-title'));
+    await user.click(screen.getByRole('button', { name: '管理关联资源' }));
     await screen.findByTestId('workspace-app-card');
     const listCallsAfterLoad = vi.mocked(appApi.listWorkspaceApps).mock.calls.length;
 
@@ -89,6 +91,8 @@ describe('窗口关闭提示与重开', () => {
     vi.mocked(appApi.launchWorkspaceApp).mockResolvedValue(reopened);
 
     render(<WorkspaceShell />);
+    await user.click(await screen.findByTestId('current-workspace-title'));
+    await user.click(screen.getByRole('button', { name: '管理关联资源' }));
     await screen.findByTestId('workspace-app-reopen-button-wa-1');
     await user.click(screen.getByTestId('workspace-app-reopen-button-wa-1'));
 
