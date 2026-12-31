@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canvasApi } from '@/features/api/canvas-api';
 import { WhiteboardPanel } from '@/features/canvas/components/whiteboard-panel';
 import { fromPersistedCanvasNode, productNodeFromInput } from '@/features/canvas/persist';
-import { resourceAppId, resourceGrid } from '@/features/canvas/resource-layout';
+import { missingResources, resourceAppId, resourceBinding, resourceGrid } from '@/features/canvas/resource-layout';
 import { useCanvasStore } from '@/features/canvas/store/canvas-store';
 import { mockCanvas, mockCanvasNode, mockWorkspaceApp } from './fixtures';
 
@@ -91,6 +91,27 @@ describe('资源卡片布局', () => {
     expect(store().layoutResources('ws-1', ids, 1100, 'undo')).toBe(false);
     expect(store().nodes.find((node) => node.id === note.id)?.contentMarkdown).toBe('保留');
     expect(store().scene.elements[0]).toMatchObject(drawing);
+  });
+
+  it('附加资源避开后来移动的便签，并在重新关联后分开重叠资源', () => {
+    const note = mockCanvasNode({ nodeType: 'sticky', x: 40, y: 132, width: 300, height: 170 });
+    const added = missingResources('ws-1', [note], new Map([['a', { x: 40, y: 132 }]]));
+    expect(added[0].y).toBeGreaterThanOrEqual(note.y + note.height!);
+
+    store().layoutResources('ws-1', ['a', 'b'], 320, 'attach');
+    store().layoutResources('ws-1', ['b'], 320, 'tidy');
+    expect(positions().a).toEqual(positions().b);
+    expect(store().layoutResources('ws-1', ['b', 'a'], 320, 'attach')).toBe(true);
+    expect(positions().a).not.toEqual(positions().b);
+  });
+
+  it('撤销整理同时消费已移出资源的旧撤销记录', () => {
+    store().layoutResources('ws-1', ['a', 'b'], 320, 'attach');
+    moveFirstCard();
+    expect(store().layoutResources('ws-1', ['a', 'b'], 320, 'tidy')).toBe(true);
+    expect(store().layoutResources('ws-1', ['a'], 320, 'undo')).toBe(true);
+    expect(store().nodes.every((node) => !resourceBinding(node)?.beforeTidy)).toBe(true);
+    expect(store().layoutResources('ws-1', ['a', 'b'], 320, 'undo')).toBe(false);
   });
 
   it('读取失败时无法由资源列表或快捷键触发写入', async () => {
@@ -186,6 +207,23 @@ describe('画布工具与卡片', () => {
     fireEvent.keyDown(note, { key: 'K', metaKey: true, shiftKey: true });
     expect(positions()).toEqual(moved);
     expect(screen.getByLabelText('便签内容')).toHaveValue('n0');
+  });
+
+  it('工具栏有焦点时删除键不删除选中卡片，抓手清除绘图选中', async () => {
+    const user = userEvent.setup();
+    render(<WhiteboardPanel workspaceId="ws-1" workspaceApps={apps} />);
+    await user.click(screen.getByLabelText('添加便签'));
+    const onDocumentKey = vi.fn();
+    document.addEventListener('keydown', onDocumentKey);
+    const more = screen.getByRole('button', { name: '白板更多操作' });
+    await user.click(more);
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: '重置视图' }), { key: 'Backspace' });
+    expect(store().nodes).toHaveLength(5);
+    expect(onDocumentKey).not.toHaveBeenCalled();
+    document.removeEventListener('keydown', onDocumentKey);
+    act(() => store().setSelectedElementIds(['drawing-1']));
+    await user.click(screen.getByLabelText('抓手'));
+    expect(store().selectedElementIds).toEqual([]);
   });
 
   it('可编辑便签和清单，保存可读的清单状态', async () => {
