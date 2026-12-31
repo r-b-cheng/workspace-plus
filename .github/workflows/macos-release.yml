@@ -1,0 +1,56 @@
+name: macOS release
+
+on:
+  push:
+    tags: ['v1.0.0']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build universal application and disk image
+        env:
+          APPLE_SIGNING_IDENTITY: '-'
+        run: |
+          test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          npm ci --no-audit --no-fund
+          npm run tauri build -- --ci --target universal-apple-darwin --bundles app,dmg -- --locked
+      - name: Verify packaged app and calculate checksum
+        run: |
+          image="Workspace-Plus-$GITHUB_REF_NAME-macOS-universal.dmg"
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "$image"
+          hdiutil verify "$image"
+          mount="$RUNNER_TEMP/workspace-volume"
+          hdiutil attach "$image" -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/Workspace Plus.app"
+          test -L "$mount/Applications"
+          test "v$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$GITHUB_REF_NAME"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/workspace-hub"
+          codesign --verify --deep --strict "$app"
+          shasum -a 256 "$image" > SHA256SUMS
+      - name: Publish verified DMG
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" Workspace-Plus-*.dmg SHA256SUMS \
+            --verify-tag --title "Workspace Plus $GITHUB_REF_NAME · macOS" \
+            --notes-file - <<'NOTES'
+          Workspace Plus 将应用窗口、便签和手绘白板按任务组织。支持箭头吸附、多行文字、Excalidraw 文件交换及工作区视角恢复。
+
+          下载通用 DMG（Apple Silicon 和 Intel），打开后将 Workspace Plus 拖到 Applications。需要切换外部窗口时，在系统设置的「隐私与安全性 → 辅助功能」中允许 Workspace Plus。
+
+          此版本采用 ad hoc 本地签名，未经 Apple Developer ID 签名或公证。首次启动可能需要在「隐私与安全性」中确认打开。可用 `shasum -a 256 -c SHA256SUMS` 校验下载文件。
+          NOTES
