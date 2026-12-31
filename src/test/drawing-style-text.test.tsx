@@ -78,6 +78,24 @@ afterEach(() => {
 });
 
 describe('绘图文字编辑', () => {
+  it('新文字默认以手写体和中文回退编辑，保存后仍可切换传统字体', () => {
+    mount();
+    act(() => store().setDrawingTool('text'));
+    const svg = screen.getByTestId('canvas-drawing-layer');
+    fireEvent.pointerDown(svg, point(50, 70));
+    fireEvent.pointerUp(svg, point(50, 70));
+    const family = editor().style.fontFamily;
+    expect(family).toMatch(/Shantell Sans.*KaiTi.*system-ui/);
+    fireEvent.change(editor(), { target: { value: 'hello\n手写笔记' } });
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    expect(store().scene.elements[0]).toMatchObject({ fontFamily: 'hand', fontSize: 20, color: '#1e1e1e' });
+    expect(svg.querySelector('text')?.getAttribute('font-family')).toContain('Shantell Sans');
+    const picker = screen.getByLabelText('字体');
+    expect(picker).toHaveValue('hand');
+    fireEvent.change(picker, { target: { value: 'sans' } });
+    expect(svg.querySelector('text')?.getAttribute('font-family')).not.toContain('Shantell Sans');
+  });
+
   it('单击只选中，平移缩放后 Enter 仍定位到原行和字符；编辑隔离快捷键，Esc 保存空白', async () => {
     const user = userEvent.setup();
     Object.assign(viewport, { x: 174, y: -14, zoom: 0.35 });

@@ -4,6 +4,7 @@ import type { CanvasFontFamily, CanvasSceneTextElement } from '@/lib/types';
 import { DEFAULT_SCENE_FONT_SIZE } from './scene';
 
 const FONT_STACKS: Record<CanvasFontFamily, string> = {
+  hand: '"Shantell Sans", "Kaiti SC", STKaiti, KaiTi, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif',
   sans: 'system-ui, "PingFang SC", sans-serif',
   serif: 'ui-serif, Georgia, "Songti SC", serif',
   mono: 'ui-monospace, Menlo, Consolas, monospace',

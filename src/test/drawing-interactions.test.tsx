@@ -173,6 +173,54 @@ it('绘制时双端预览，拖动端点离开后只解除该端，再次接近�
   expect(store().scene.elements[3]).toMatchObject({ endBinding: { elementId: 'oval', x: 0.5, y: 0 } });
 });
 
+it('预览与落笔路径一致，命中层包含开口箭头的两翼，复制平移保留笔触', () => {
+  const { layer, pane } = renderBoard();
+  const paths = (id: string) => Array.from(
+    screen.getByTestId('canvas-drawing-element-' + id).querySelectorAll('path'),
+    path => path.getAttribute('d'),
+  );
+  for (const tool of ['arrow', 'rect', 'line', 'ellipse', 'pen'] as const) {
+    act(() => store().setDrawingTool(tool));
+    pointer(layer, 'pointerdown', 60, 200);
+    pointer(layer, 'pointermove', 90, 220);
+    pointer(layer, 'pointermove', 310, 335);
+    const preview = paths('draft-preview');
+    expect(preview.join()).not.toMatch(/NaN|Infinity/);
+    pointer(layer, 'pointerup', 310, 335);
+    const created = store().scene.elements.at(-1)!;
+    expect(paths(created.id)).toEqual(preview);
+    expect(created).toMatchObject({ color: '#1e1e1e', strokeWidth: 2 });
+    expect(created).not.toHaveProperty('d');
+    if (tool === 'arrow') {
+      expect(preview[0]).toEqual(preview[1]);
+      expect(preview[0]).toMatch(/C.*M[^Z]*Q[^Z]*Q[^Z]*$/s);
+      act(() => store().setDrawingTool('select'));
+      const ink = screen.getByTestId('canvas-drawing-element-' + created.id);
+      pointer(ink.querySelector('path')!, 'pointerdown', 287, 332);
+      pointer(layer, 'pointerup', 287, 332);
+      fireEvent.keyDown(pane, { key: 'd', metaKey: true });
+      const copy = store().scene.elements.at(-1)!;
+      expect(copy.id).not.toBe(created.id);
+      expect(paths(copy.id)).toEqual(preview);
+    }
+  }
+});
+
+it('圆角按圆弧吸附，缩放矩形后保留角度，旧方角绑定也贴合轮廓', () => {
+  const target = { ...box, width: 320, height: 160 };
+  const offset = 32 * (1 - Math.SQRT1_2);
+  expect(snapArrowPoint([target], { x: 20, y: 40 }, 2).binding).toBeUndefined();
+  const snap = snapArrowPoint([target], { x: 29, y: 49 }, 2);
+  expect(snap.x).toBeCloseTo(20 + offset);
+  expect(snap.y).toBeCloseTo(40 + offset);
+  store().upsertSceneElements([target, { ...arrow, startBinding: snap.binding }]);
+  store().upsertSceneElements([{ ...target, width: 640 }]);
+  const endpoint = { x1: expect.closeTo(snap.x), y1: expect.closeTo(snap.y) };
+  expect(store().scene.elements[0]).toMatchObject(endpoint);
+  const scene = normalizeCanvasScene({ elements: [target, { ...arrow, startBinding: { elementId: 'box', x: 0, y: 0 } }] });
+  expect(scene.elements[1]).toMatchObject(endpoint);
+});
+
 it('Shift 拖动端点时避开偏离锁定轴的边，允许吸附同轴目标', () => {
   store().upsertSceneElements([{ ...box, id: 'below', x: 125, y: 66, width: 50 }]);
   const { layer } = renderBoard();

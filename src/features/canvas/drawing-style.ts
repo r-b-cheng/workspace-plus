@@ -10,8 +10,7 @@ export type DrawingStyle = {
 
 const STYLE_KEY = 'workspace-plus.drawing-style.v2';
 
-// Only explicit choices become defaults. In particular a new pen stroke stays
-// blue until the user picks a color, regardless of which shape was selected.
+// Only explicit style choices become defaults.
 export function readDrawingStyle(): DrawingStyle {
   const style: DrawingStyle = {};
   try {
@@ -21,7 +20,7 @@ export function readDrawingStyle(): DrawingStyle {
     if (saved.fill === null || (typeof saved.fill === 'string' && hex.test(saved.fill))) style.fill = saved.fill;
     if (Number.isFinite(saved.strokeWidth) && saved.strokeWidth > 0) style.strokeWidth = saved.strokeWidth;
     if (Number.isFinite(saved.fontSize) && saved.fontSize > 0) style.fontSize = saved.fontSize;
-    if (['sans', 'serif', 'mono'].includes(saved.fontFamily)) style.fontFamily = saved.fontFamily;
+    if (['hand', 'sans', 'serif', 'mono'].includes(saved.fontFamily)) style.fontFamily = saved.fontFamily;
   } catch {
     // Local preferences may be missing or unavailable in the webview.
   }

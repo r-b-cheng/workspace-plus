@@ -30,6 +30,9 @@ describe('Excalidraw v2 文件交换', () => {
     const scene = JSON.parse(exported.json);
     expect(scene).toMatchObject({ type: 'excalidraw', version: 2, appState: {}, files: {} });
     const [arrow, rect, ellipse, line, path, text] = scene.elements;
+    expect(arrow).toMatchObject({ roughness: 1, endArrowhead: 'arrow' });
+    expect(rect).toMatchObject({ roughness: 1, roundness: { type: 3 } });
+    expect(ellipse.roughness).toBe(1);
     expect(arrow.startBinding).toMatchObject({ elementId: rect.id, fixedPoint: [1, 0.5] });
     expect(arrow.endBinding.elementId).toBe(ellipse.id);
     expect(rect.boundElements).toEqual([{ id: arrow.id, type: 'arrow' }]);
@@ -50,10 +53,22 @@ describe('Excalidraw v2 文件交换', () => {
     })));
   });
 
+  it('手写文字导出为 Excalifont，Virgil 和 Excalifont 均回导为可编辑手写体', () => {
+    const hand = { ...drawings[5], fontFamily: 'hand' } as const;
+    const exported = prepareExport([hand]);
+    const [label] = JSON.parse(exported.json).elements;
+    expect(label).toMatchObject({ fontFamily: 5, lineHeight: 1.25, originalText: hand.text });
+    for (const fontFamily of [1, 5]) {
+      const imported = prepareImport(file([{ ...label, fontFamily }]));
+      expect(imported.issues).toEqual([]);
+      expect(normalizeCanvasScene(imported).elements[0]).toEqual({ ...hand, id: imported.elements[0].id });
+    }
+  });
+
   it('报告旧绑定近似、悬挂绑定和特殊样式，保留可编辑部分', () => {
     const { elements, issues } = prepareImport(file([
       { ...box, link: 'https://example.invalid', locked: true, fillStyle: 'hachure', backgroundColor: '#fff',
-        roughness: 1, groupIds: ['g'], strokeStyle: 'dotted', opacity: 60, roundness: { type: 3 } },
+        roughness: 2, groupIds: ['g'], strokeStyle: 'dotted', opacity: 60, roundness: { type: 1 } },
       { ...box, id: 'a', type: 'arrow', points: [[60, 15], [100, 15]], endArrowhead: 'triangle',
         startBinding: { elementId: 'r', focus: 0, gap: 1 }, endBinding: { elementId: 'deleted' } },
       { ...box, id: 'deleted', isDeleted: true },

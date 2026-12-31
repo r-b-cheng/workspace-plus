@@ -89,6 +89,7 @@ export function DrawingStyleBar({ selection, avoidTop, onChange }: DrawingStyleB
             value={first.fontFamily ?? 'sans'}
             onChange={(event) => onChange({ fontFamily: event.target.value as CanvasFontFamily })}
           >
+            <option value="hand">手写</option>
             <option value="sans">无衬线</option>
             <option value="serif">衬线</option>
             <option value="mono">等宽</option>

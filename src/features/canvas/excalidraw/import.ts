@@ -23,8 +23,16 @@ function reportStyles(item: Fields, issues: Issues) {
   if (item.groupIds && (!Array.isArray(item.groupIds) || item.groupIds.length)) issues.add('解除分组');
   if (item.opacity != null && item.opacity !== 100) issues.add('透明度改为不透明');
   if (item.strokeStyle && item.strokeStyle !== 'solid') issues.add('虚线或点线改为实线');
-  if (item.roughness && item.type !== 'text') issues.add('移除手绘抖动');
-  if (item.roundness || item.strokeSharpness === 'round') issues.add('移除圆角或曲线效果');
+  if (item.type !== 'text' && item.type !== 'freedraw' && item.roughness != null && item.roughness !== 1) {
+    issues.add('使用白板默认手绘抖动');
+  }
+  if (item.type === 'rectangle') {
+    if (!record(item.roundness) || item.roundness.type !== 3 || item.roundness.value != null) {
+      issues.add('矩形改用自适应圆角');
+    }
+  } else if (item.roundness || item.strokeSharpness === 'round') {
+    issues.add('移除曲线效果');
+  }
   if (item.backgroundColor && item.backgroundColor !== 'transparent') {
     if (item.type !== 'rectangle' && item.type !== 'ellipse') issues.add('移除非图形填充');
     else if (item.fillStyle !== 'solid') issues.add('纹理填充改为纯色');
@@ -45,11 +53,14 @@ function readText(item: Fields, issues: Issues) {
   if (item.autoResize === false || (item.originalText != null && item.originalText !== item.text)) {
     issues.add('移除自动换行，保留原文');
   }
-  if (item.fontFamily !== 2 && item.fontFamily !== 3) issues.add('手写或特殊字体改用系统无衬线字体');
-  if (item.lineHeight != null && item.lineHeight !== (item.fontFamily === 3 ? 1.2 : 1.15)) {
+  // Virgil and Excalifont both map to the bundled handwriting face.
+  const hand = item.fontFamily === 1 || item.fontFamily === 5;
+  if (!hand && item.fontFamily !== 2 && item.fontFamily !== 3) issues.add('特殊字体改用系统无衬线字体');
+  const lineHeight = hand ? 1.25 : item.fontFamily === 3 ? 1.2 : 1.15;
+  if (item.lineHeight != null && item.lineHeight !== lineHeight) {
     issues.add('使用默认行距');
   }
-  const fontFamily = item.fontFamily === 3 ? 'mono' : serifMarker(item) ? 'serif' : 'sans';
+  const fontFamily = hand ? 'hand' : item.fontFamily === 3 ? 'mono' : serifMarker(item) ? 'serif' : 'sans';
   const text = item.originalText ?? item.text;
   if (typeof item.text !== 'string' || typeof text !== 'string' || !text.trim() || !validSize(item.fontSize)) return null;
   return { type: 'text', fontFamily, fontSize: item.fontSize, text } as const;

@@ -12,21 +12,13 @@ import type {
 } from '@/lib/types';
 
 export const CANVAS_SCENE_VERSION = 2;
-export const DEFAULT_SCENE_COLOR = '#176bff';
-export const DEFAULT_SCENE_INK_COLOR = '#172033';
+export const DEFAULT_SCENE_INK_COLOR = '#1e1e1e';
 export const DEFAULT_SCENE_STROKE_WIDTH = 2;
 export const DEFAULT_SCENE_FONT_SIZE = 16;
 
-/** Path stays product blue; rect / ellipse / line / arrow / text default to ink black. */
-export function defaultElementColor(type: string): string {
-  return type === 'path' ? DEFAULT_SCENE_COLOR : DEFAULT_SCENE_INK_COLOR;
-}
-
+// Scenes predating explicit colors used a blue pen and navy shapes.
 export function inkColor(element: { type: string; color?: string }): string {
-  if (element.color) {
-    return element.color;
-  }
-  return defaultElementColor(element.type);
+  return element.color ?? (element.type === 'path' ? '#176bff' : '#172033');
 }
 
 const SCENE_TYPES = ['path', 'line', 'arrow', 'rect', 'ellipse', 'text'] as const;
@@ -185,7 +177,8 @@ export function normalizeCanvasSceneElement(value: unknown): CanvasSceneElement 
       x: record.x,
       y: record.y,
       text: record.text,
-      fontFamily: record.fontFamily === 'serif' || record.fontFamily === 'mono' ? record.fontFamily : 'sans',
+      fontFamily: record.fontFamily === 'hand' || record.fontFamily === 'serif' || record.fontFamily === 'mono'
+        ? record.fontFamily : 'sans',
     };
     if (color) {
       element.color = color;

@@ -402,6 +402,10 @@ fn canvas_scene_roundtrip_drops_renderer_fields() {
     elements[4]["fontFamily"] = "serif".into();
     elements[2]["fill"] = "#ffe8aa".into();
     elements[2]["strokeWidth"] = 4.5.into();
+    elements.as_array_mut().unwrap().push(serde_json::json!({
+        "id": "hand-label", "type": "text", "text": "Hello\n手写",
+        "fontFamily": "hand", "x": 12.0, "y": 8.0
+    }));
     let edited = CanvasScene::from_json_value(&migrated);
     env.service
         .save_canvas(&workspace.id, vec![], vec![], Some(edited))

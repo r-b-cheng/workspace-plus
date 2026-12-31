@@ -3,14 +3,13 @@
   isolation: isolate;
   overflow: hidden;
   --studio-blue: #0876f5;
-  --studio-ink: #172033;
-  --studio-dots: color-mix(in srgb, var(--foreground) 15%, transparent);
+  --studio-dots: color-mix(in srgb, var(--foreground) 7%, transparent);
   --studio-edge: color-mix(in srgb, var(--foreground) 14%, transparent);
   --studio-shadow: 0 1px 2px #14284815, 0 4px 12px #1428480a;
 }
 
 .studio-panel .workspace-canvas .react-flow {
-  background: color-mix(in srgb, var(--card) 46%, var(--background));
+  background: var(--card);
 }
 
 .studio-panel [data-hand=true] :is(.react-flow__node, .react-flow__edge, .canvas-drawing-layer *, .studio-empty) {
@@ -70,20 +69,29 @@
   z-index: 10;
 }
 
+.studio-toolbar, .drawing-style-bar, .studio-zoom {
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--studio-shadow);
+}
+
+.studio-toolbar > button, .drawing-style-bar button, .studio-zoom button {
+  border-radius: 8px;
+}
+
 .studio-toolbar > button {
   width: 40px;
   height: 40px;
 }
 
 .studio-toolbar > button[aria-pressed=true] {
-  color: white;
-  background: var(--studio-blue);
-  box-shadow: inset 0 1px 2px #ffffff54, 0 2px 5px #0353c535;
+  color: var(--foreground);
+  background: color-mix(in srgb, #9187ff 25%, var(--card));
 }
 
 .studio-toolbar > button[aria-pressed=true]:hover {
-  color: white;
-  background: #006be3;
+  color: var(--foreground);
+  background: color-mix(in srgb, #9187ff 35%, var(--card));
 }
 
 .studio-toolbar > button > svg {
@@ -104,7 +112,6 @@
   flex-wrap: wrap;
   justify-content: center;
   padding: 5px 9px;
-  border-radius: 20px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }

@@ -17,11 +17,8 @@ import { isTypingTarget } from '@/features/canvas/clipboard-images';
 import { hasDrawingFocus } from '@/features/canvas/drawing-clipboard';
 import { cryptoRandomId } from '@/features/canvas/persist';
 import {
-  DEFAULT_SCENE_COLOR,
-  DEFAULT_SCENE_FONT_SIZE,
   DEFAULT_SCENE_INK_COLOR,
   DEFAULT_SCENE_STROKE_WIDTH,
-  defaultElementColor,
   inkColor,
 } from '@/features/canvas/scene';
 import {
@@ -47,6 +44,7 @@ import { applyDrawingStyle, readDrawingStyle, saveDrawingStyle, type DrawingStyl
 import { drawingTextLayout, textCaretAt } from '../drawing-text';
 import { DrawingStyleBar } from './drawing-style-bar';
 import { DrawingTextEditor, type TextDraft } from './drawing-text-editor';
+import { InkShape } from './ink-shape';
 
 const PATH_POINT_GAP = 2;
 const CANVAS_MIN_ZOOM = 0.35;
@@ -54,7 +52,8 @@ const CANVAS_MAX_ZOOM = 2;
 
 function canvasInk(element: { type: string; color?: string }): string {
   const color = inkColor(element);
-  return color.toLowerCase() === DEFAULT_SCENE_INK_COLOR ? 'var(--studio-ink)' : color;
+  return [DEFAULT_SCENE_INK_COLOR, '#172033'].includes(color.toLowerCase())
+    ? `var(--studio-ink, ${color})` : color;
 }
 
 
@@ -108,10 +107,6 @@ function boxFromCorners(x1: number, y1: number, x2: number, y2: number) {
   };
 }
 
-function pathD(points: [number, number][]): string {
-  return points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point[0]} ${point[1]}`).join(' ');
-}
-
 export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(function DrawingLayer(
   { onSelectElements },
   ref,
@@ -130,6 +125,14 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
   const [draft, setDraft] = useState<Draft | null>(null);
   const [style, setStyle] = useState(readDrawingStyle);
   const [textDraft, setTextDraft] = useState<TextDraft | null>(null);
+  const [fontReady, setFontReady] = useState(false);
+  useEffect(() => {
+    // A restored selection can be measured before the local WOFF2 is decoded.
+    // Recompute SVG hit areas, selection handles and the editor together.
+    document.fonts?.load('20px "Shantell Sans"').then(() => setFontReady(true)).catch(() => {
+      // The same system fallback stack is used for measurement and rendering.
+    });
+  }, []);
   const [transformKind, setTransformKind] = useState<'move' | 'resize' | null>(null);
   const [transformActive, setTransformActive] = useState(false);
   const textHit = useRef<{ id: string; caret: number } | null>(null);
@@ -147,8 +150,8 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     const element: CanvasSceneTextElement = existing ?? {
       id: cryptoRandomId(), type: 'text', x, y, text: '',
       color: style.color ?? DEFAULT_SCENE_INK_COLOR,
-      fontFamily: style.fontFamily ?? 'sans',
-      fontSize: style.fontSize ?? DEFAULT_SCENE_FONT_SIZE,
+      fontFamily: style.fontFamily ?? 'hand',
+      fontSize: style.fontSize ?? 20,
     };
     textHit.current = null;
     setDrawingTool('select');
@@ -613,17 +616,12 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
         }}
         onContextMenu={drawing ? (event) => event.preventDefault() : undefined}
       >
-        <defs>
-          {scene.elements.map((element) =>
-            element.type === 'arrow' ? <ArrowMarker key={element.id} id={element.id} color={canvasInk(element)} /> : null,
-          )}
-          {preview?.type === 'arrow' ? <ArrowMarker id={preview.id} color={canvasInk(preview)} /> : null}
-        </defs>
         <g transform={`translate(${viewport.x},${viewport.y}) scale(${viewport.zoom})`}>
           {scene.elements.map((element) => element.id === textDraft?.element.id ? null : (
             <SceneElementShape
               key={element.id}
               element={element}
+              fontReady={fontReady}
               selected={selected.has(element.id)}
               drawing={drawing}
               grabbing={transformKind === 'move' && transformRef.current?.elementId === element.id}
@@ -645,7 +643,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
             <circle
               cx={draft.points[0][0]} cy={draft.points[0][1]}
               r={(style.strokeWidth ?? DEFAULT_SCENE_STROKE_WIDTH) / 2}
-              fill={style.color ?? DEFAULT_SCENE_COLOR}
+              fill={canvasInk({ type: 'path', color: style.color ?? DEFAULT_SCENE_INK_COLOR })}
               pointerEvents="none"
             />
           ) : null}
@@ -694,22 +692,6 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
   );
 });
 
-function ArrowMarker({ id, color }: { id: string; color: string }) {
-  return (
-    <marker
-      id={`canvas-drawing-arrow-${id}`}
-      markerWidth="8"
-      markerHeight="8"
-      refX="6.5"
-      refY="4"
-      orient="auto"
-      markerUnits="strokeWidth"
-    >
-      <path d="M0,0 L8,4 L0,8 Z" fill={color} />
-    </marker>
-  );
-}
-
 function elementFromDraft(draft: Draft, id = cryptoRandomId()): CanvasSceneElement | null {
   if (draft.type === 'path') {
     if (draft.points.length < 2) {
@@ -719,7 +701,7 @@ function elementFromDraft(draft: Draft, id = cryptoRandomId()): CanvasSceneEleme
       id,
       type: 'path',
       points: draft.points,
-      color: defaultElementColor('path'),
+      color: DEFAULT_SCENE_INK_COLOR,
       strokeWidth: DEFAULT_SCENE_STROKE_WIDTH,
     };
   }
@@ -730,7 +712,7 @@ function elementFromDraft(draft: Draft, id = cryptoRandomId()): CanvasSceneEleme
     return {
       id,
       ...draft,
-      color: defaultElementColor(draft.type),
+      color: DEFAULT_SCENE_INK_COLOR,
       strokeWidth: DEFAULT_SCENE_STROKE_WIDTH,
     };
   }
@@ -745,7 +727,7 @@ function elementFromDraft(draft: Draft, id = cryptoRandomId()): CanvasSceneEleme
     y: box.y,
     width: box.width,
     height: box.height,
-    color: defaultElementColor(draft.type),
+    color: DEFAULT_SCENE_INK_COLOR,
     strokeWidth: DEFAULT_SCENE_STROKE_WIDTH,
     fill: null,
   };
@@ -753,6 +735,7 @@ function elementFromDraft(draft: Draft, id = cryptoRandomId()): CanvasSceneEleme
 
 function SceneElementShape({
   element,
+  fontReady,
   selected,
   drawing,
   grabbing,
@@ -761,6 +744,7 @@ function SceneElementShape({
   onDoubleClick,
 }: {
   element: CanvasSceneElement;
+  fontReady?: boolean;
   selected: boolean;
   drawing: boolean;
   grabbing: boolean;
@@ -768,96 +752,20 @@ function SceneElementShape({
   onPointerDown: (event: ReactPointerEvent, id: string) => void;
   onDoubleClick: (event: ReactMouseEvent, element: CanvasSceneElement) => void;
 }) {
-  const layout = useMemo(() => element.type === 'text' ? drawingTextLayout(element) : null, [element]);
+  const layout = useMemo(() => element.type === 'text' ? drawingTextLayout(element) : null, [element, fontReady]);
   const color = canvasInk(element);
-  const strokeWidth = element.type === 'text' ? undefined : (element.strokeWidth ?? DEFAULT_SCENE_STROKE_WIDTH);
-  const hitEvents =
-    drawing ? 'none' : element.type === 'path' || element.type === 'arrow' || element.type === 'line' ? 'stroke' : 'auto';
   const testProps = {
     'data-testid': `canvas-drawing-element-${element.id}`,
     'data-selected': selected ? 'true' : 'false',
     className: `canvas-drawing-element${selected ? ' is-selected' : ''}`,
-    pointerEvents: hitEvents as 'none' | 'stroke' | 'auto',
+    pointerEvents: drawing ? 'none' as const : 'auto' as const,
     style: drawing ? undefined : { cursor: grabbing ? 'grabbing' : 'grab' },
     onPointerDown: (event: ReactPointerEvent) => onPointerDown(event, element.id),
     onDoubleClick: (event: ReactMouseEvent) => onDoubleClick(event, element),
   };
 
-  if (element.type === 'path') {
-    return (
-      <g>
-        <path
-          d={pathD(element.points)}
-          fill="none"
-          stroke="transparent"
-          strokeWidth={Math.max(12, (strokeWidth ?? 2) + 8)}
-          {...testProps}
-        />
-        <path
-          d={pathD(element.points)}
-          fill="none"
-          stroke={color}
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          pointerEvents="none"
-        />
-      </g>
-    );
-  }
-  if (element.type === 'arrow' || element.type === 'line') {
-    return (
-      <g>
-        <line
-          x1={element.x1}
-          y1={element.y1}
-          x2={element.x2}
-          y2={element.y2}
-          stroke="transparent"
-          strokeWidth={Math.max(12, (strokeWidth ?? 2) + 8)}
-          {...testProps}
-        />
-        <line
-          x1={element.x1}
-          y1={element.y1}
-          x2={element.x2}
-          y2={element.y2}
-          stroke={color}
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          {...(element.type === 'arrow' ? { markerEnd: `url(#canvas-drawing-arrow-${element.id})` } : {})}
-          pointerEvents="none"
-        />
-      </g>
-    );
-  }
-  if (element.type === 'rect') {
-    return (
-      <rect
-        x={element.x}
-        y={element.y}
-        width={element.width}
-        height={element.height}
-        fill={element.fill ?? 'transparent'}
-        stroke={color}
-        strokeWidth={strokeWidth}
-        {...testProps}
-      />
-    );
-  }
-  if (element.type === 'ellipse') {
-    return (
-      <ellipse
-        cx={element.x + element.width / 2}
-        cy={element.y + element.height / 2}
-        rx={Math.abs(element.width / 2)}
-        ry={Math.abs(element.height / 2)}
-        fill={element.fill ?? 'transparent'}
-        stroke={color}
-        strokeWidth={strokeWidth}
-        {...testProps}
-      />
-    );
+  if (element.type !== 'text') {
+    return <g {...testProps}><InkShape element={element} color={color} /></g>;
   }
   if (!layout) return null;
   return (

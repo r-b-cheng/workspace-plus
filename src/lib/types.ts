@@ -203,7 +203,7 @@ export type CanvasSceneEllipseElement = {
   fill?: string | null;
 };
 
-export type CanvasFontFamily = 'sans' | 'serif' | 'mono';
+export type CanvasFontFamily = 'hand' | 'sans' | 'serif' | 'mono';
 
 export type CanvasSceneTextElement = {
   id: string;

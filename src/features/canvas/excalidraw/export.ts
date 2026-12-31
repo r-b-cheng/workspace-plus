@@ -27,7 +27,7 @@ function geometry(element: Drawing, issues: Issues) {
   if (type === 'text') {
     const { x, y, fontFamily, text, fontSize = DEFAULT_SCENE_FONT_SIZE } = element;
     if (!coordinate(x) || !coordinate(y) || !validSize(fontSize) || !text.trim()) return null;
-    const lineHeight = fontFamily === 'mono' ? 1.2 : 1.15;
+    const lineHeight = fontFamily === 'hand' ? 1.25 : fontFamily === 'mono' ? 1.2 : 1.15;
     const lines = text.split('\n');
     const { width } = estimateTextSize(text, fontSize, fontFamily);
     const height = fontSize * lines.length * lineHeight;
@@ -35,7 +35,7 @@ function geometry(element: Drawing, issues: Issues) {
     if (fontFamily === 'serif') issues.add('衬线字体在 Excalidraw 中使用 Helvetica，保留回导标记');
     return {
       type, x, y, width, height, text, originalText: text, fontSize, lineHeight,
-      fontFamily: fontFamily === 'mono' ? 3 : 2,
+      fontFamily: fontFamily === 'hand' ? 5 : fontFamily === 'mono' ? 3 : 2,
       customData: fontFamily === 'serif' ? { workspacePlusFont: 'serif' } : undefined,
       containerId: null, textAlign: 'left', verticalAlign: 'top', autoResize: true,
     };
@@ -94,7 +94,9 @@ export function prepareExport(drawings: Drawing[], nodes: Pick<CanvasNode, 'node
     }
     const element = {
       id: cryptoRandomId(), strokeColor, strokeWidth, backgroundColor: 'transparent',
-      strokeStyle: 'solid', fillStyle: 'solid', roughness: 0, opacity: 100, angle: 0, roundness: null,
+      strokeStyle: 'solid', fillStyle: 'solid', opacity: 100, angle: 0,
+      roughness: drawing.type === 'text' || drawing.type === 'path' ? 0 : 1,
+      roundness: drawing.type === 'rect' ? { type: 3 } : null,
       groupIds: [], frameId: null, index: null, seed: 1, version: 1, versionNonce: 0, updated: Date.now(),
       isDeleted: false, link: null, locked: false, boundElements: [] as Reference[], ...shape,
     };

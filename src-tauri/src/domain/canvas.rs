@@ -266,6 +266,7 @@ pub struct CanvasSceneTextElement {
 pub enum CanvasFontFamily {
     #[default]
     Sans,
+    Hand,
     Serif,
     Mono,
 }
@@ -275,6 +276,7 @@ impl<'de> Deserialize<'de> for CanvasFontFamily {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = serde_json::Value::deserialize(deserializer)?;
         Ok(match value.as_str() {
+            Some("hand") => Self::Hand,
             Some("serif") => Self::Serif,
             Some("mono") => Self::Mono,
             _ => Self::Sans,
