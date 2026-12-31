@@ -100,9 +100,21 @@ describe('资源卡片布局', () => {
 
     store().layoutResources('ws-1', ['a', 'b'], 320, 'attach');
     store().layoutResources('ws-1', ['b'], 320, 'tidy');
-    expect(positions().a).toEqual(positions().b);
-    expect(store().layoutResources('ws-1', ['b', 'a'], 320, 'attach')).toBe(true);
     expect(positions().a).not.toEqual(positions().b);
+    const beforeRelink = positions();
+    expect(store().layoutResources('ws-1', ['b', 'a'], 320, 'attach')).toBe(false);
+    expect(positions()).toEqual(beforeRelink);
+    expect(positions().a).not.toEqual(positions().b);
+  });
+
+  it('重新打开画布时保留已有卡片手动重叠的位置', () => {
+    store().layoutResources('ws-1', ['a', 'b'], 320, 'attach');
+    const a = store().nodes.find((node) => resourceAppId(node) === 'a')!;
+    const b = store().nodes.find((node) => resourceAppId(node) === 'b')!;
+    useCanvasStore.setState({ nodes: store().nodes.map((node) => node.id === b.id ? { ...node, x: a.x + 2, y: a.y + 2 } : node) });
+    const before = positions();
+    expect(store().layoutResources('ws-1', ['a', 'b'], 320, 'attach')).toBe(false);
+    expect(positions()).toEqual(before);
   });
 
   it('撤销整理同时消费已移出资源的旧撤销记录', () => {

@@ -48,7 +48,7 @@ export function resourceGrid(
   const left = Math.max(12, Math.round((paneWidth - span) / 2));
   const height = Math.ceil(appIds.length / columns) * (RESOURCE_HEIGHT + GAP);
   const boxes = [
-    ...nodes.filter((node) => !resourceAppId(node)).map((node) => ({
+    ...nodes.filter((node) => !resourceAppId(node) || !appIds.includes(resourceAppId(node)!)).map((node) => ({
       x: node.x, y: node.y,
       width: node.width ?? DEFAULT_MARKDOWN_WIDTH,
       height: node.height ?? DEFAULT_MARKDOWN_HEIGHT,
@@ -116,23 +116,6 @@ export function clearDetachedTidyUndo(nodes: CanvasNode[], grid: ResourceGrid): 
     const { beforeTidy: _beforeTidy, ...metadata } = binding;
     return { ...node, metadataJson: JSON.stringify(metadata), updatedAt: new Date().toISOString() };
   });
-}
-
-export function separateOverlappingResources(nodes: CanvasNode[], grid: ResourceGrid): CanvasNode[] {
-  const visible = [...grid.keys()].map((id) => nodes.find((node) => resourceAppId(node) === id)).filter((node): node is CanvasNode => Boolean(node));
-  const placed: CanvasNode[] = [];
-  const shifted = new Map<string, CanvasNode>();
-  for (const node of visible) {
-    let y = node.y;
-    while (placed.some((other) =>
-      node.x < other.x + (other.width ?? RESOURCE_WIDTH) && node.x + (node.width ?? RESOURCE_WIDTH) > other.x &&
-      y < other.y + (other.height ?? RESOURCE_HEIGHT) && y + (node.height ?? RESOURCE_HEIGHT) > other.y,
-    )) y += RESOURCE_HEIGHT + GAP;
-    const next = y === node.y ? node : { ...node, y, updatedAt: new Date().toISOString() };
-    placed.push(next);
-    if (next !== node) shifted.set(node.id, next);
-  }
-  return shifted.size ? nodes.map((node) => shifted.get(node.id) ?? node) : nodes;
 }
 
 export function arrangeResources(nodes: CanvasNode[], grid: ResourceGrid, undo: boolean) {
