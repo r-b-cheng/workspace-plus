@@ -87,7 +87,7 @@ type TransformSession = {
 };
 
 type DrawingLayerProps = {
-  onSelectElements: (ids: string[]) => void;
+  onSelectElements: (ids: string[], focusCanvas?: boolean) => void;
 };
 
 export type DrawingLayerHandle = {
@@ -198,9 +198,8 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
   function finishText(text: string, returnFocus: boolean) {
     if (!textDraft) return;
     const { element } = textDraft;
-    if (text) onSelectElements([element.id]);
+    onSelectElements(text ? [element.id] : [], returnFocus);
     setTextDraft(null);
-    if (returnFocus) svgRef.current?.focus({ preventScroll: true });
   }
 
   useEffect(() => {
@@ -869,7 +868,7 @@ function SceneElementShape({
       {...testProps}
       tabIndex={drawing ? undefined : 0}
       aria-label={element.text}
-      onFocus={() => onSelectElements?.([element.id])}
+      onFocus={() => onSelectElements?.([element.id], false)}
     >
       <rect x={element.x} y={element.y} width={layout.width} height={layout.height} fill="transparent" />
       <text

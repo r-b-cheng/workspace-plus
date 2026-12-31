@@ -430,8 +430,8 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
   );
 
   const onSelectDrawingElements = useCallback(
-    (ids: string[]) => {
-      paneRef.current?.focus({ preventScroll: true });
+    (ids: string[], focusCanvas = true) => {
+      if (focusCanvas) paneRef.current?.focus({ preventScroll: true });
       setSelectedElementIds(ids);
       latestNodes.current = latestNodes.current.map((node) => node.selected ? { ...node, selected: false } : node);
       setNodes(latestNodes.current);
@@ -461,7 +461,12 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
     };
 
     const { enableCommand, onCopy, pasteDrawing, onDuplicate } = drawingClipboard(
-      () => isCurrentCanvas() && !hand && document.activeElement === paneRef.current,
+      () => {
+        const active = document.activeElement;
+        const pane = paneRef.current;
+        return isCurrentCanvas() && !hand && !!pane &&
+          (active === pane || (active instanceof SVGElement && pane.contains(active) && active.closest('.canvas-drawing-layer') !== null));
+      },
       onSelectDrawingElements,
     );
 
