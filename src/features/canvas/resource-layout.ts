@@ -110,11 +110,15 @@ export function missingResources(workspaceId: string, nodes: CanvasNode[], grid:
 }
 
 export function arrangeResources(nodes: CanvasNode[], grid: ResourceGrid, undo: boolean) {
+  if (undo && !nodes.some((node) => {
+    const binding = resourceBinding(node);
+    return binding?.beforeTidy && grid.has(binding.workspaceAppId);
+  })) return nodes;
   let moved = false;
   const now = new Date().toISOString();
   const arranged = nodes.map((node) => {
     const binding = resourceBinding(node);
-    if (!binding || !grid.has(binding.workspaceAppId)) return node;
+    if (!binding || (!undo && !grid.has(binding.workspaceAppId))) return node;
     const point = undo ? binding.beforeTidy : grid.get(binding.workspaceAppId);
     if (!point) return node;
     if (undo || node.x !== point.x || node.y !== point.y) moved = true;
