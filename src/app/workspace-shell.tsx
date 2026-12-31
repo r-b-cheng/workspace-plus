@@ -349,7 +349,7 @@ export function WorkspaceShell() {
       >
         <DialogContent
           data-testid="window-closed-dialog"
-          className="sm:max-w-md"
+          className="nokey sm:max-w-md"
           onOpenAutoFocus={() => {
             windowClosedReturnFocusRef.current ??= document.activeElement instanceof HTMLElement
               ? document.activeElement : null;
@@ -360,9 +360,14 @@ export function WorkspaceShell() {
               '[data-testid^="workspace-app-reopen-button-"]',
             );
             const original = windowClosedReturnFocusRef.current;
-        (windowClosedReturnCardRef.current?.classList.contains('studio-resource') && original?.isConnected
-          ? original
-          : reopen ?? original)?.focus();
+            const card = windowClosedReturnCardRef.current;
+            const fallback = card?.isConnected
+              ? card.querySelector<HTMLElement>('[data-testid="workspace-app-windows-toggle"]')
+                ?? card.querySelector<HTMLElement>('[data-testid="workspace-app-activate-button"]')
+              : null;
+            (card?.classList.contains('studio-resource') && original?.isConnected
+              ? original
+              : reopen ?? (original?.isConnected ? original : fallback))?.focus();
             windowClosedReturnFocusRef.current = null;
             windowClosedReturnCardRef.current = null;
           }}
