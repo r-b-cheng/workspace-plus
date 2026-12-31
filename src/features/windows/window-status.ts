@@ -8,7 +8,7 @@ export function workspaceAppStatusLabel(status: WorkspaceAppStatus): string {
     case 'running':
       return '运行中';
     case 'closed':
-      return '窗口已关闭';
+      return '当前任务没有可用窗口';
     case 'launchFailed':
       return '启动失败';
     case 'focusFailed':
