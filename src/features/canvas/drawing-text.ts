@@ -44,19 +44,29 @@ function graphemeOffsets(line: string): number[] {
   return offsets;
 }
 
-// A bidi line's logical offsets are not monotone in x. Use the shaped SVG
-// positions on both sides of each grapheme, including at direction changes.
-function visualCaret(span: SVGTSpanElement, offsets: number[], x: number): number {
+const rtl = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u;
+
+// WebKit's SVG getStartPositionOfChar reports logical order even for RTL.
+// DOM ranges give the painted bounds in screen coordinates for each cluster.
+function visualCaret(span: SVGTSpanElement, offsets: number[], x: number): number | undefined {
+  const text = span.firstChild;
+  const matrix = span.getScreenCTM?.();
+  if (!(text instanceof Text) || !matrix || text.length !== offsets.at(-1)) return;
+  const screenX = matrix.a * x + matrix.e;
+  const range = document.createRange();
   let distance = Infinity;
-  let caret = 0;
+  let caret: number | undefined;
   for (let i = 0; i + 1 < offsets.length; i++) {
     const from = offsets[i];
     const to = offsets[i + 1];
-    const start = span.getStartPositionOfChar(from).x;
-    const end = span.getEndPositionOfChar(to - 1).x;
-    const before = Math.abs(start - x);
-    const after = Math.abs(end - x);
-    if (Math.min(start, end) <= x && x <= Math.max(start, end)) return before < after ? from : to;
+    range.setStart(text, from);
+    range.setEnd(text, to);
+    const { left, right } = range.getBoundingClientRect();
+    if (right <= left) continue;
+    const reversed = rtl.test(text.data[from]) && !/\p{Number}/u.test(text.data[from]);
+    const before = Math.abs((reversed ? right : left) - screenX);
+    const after = Math.abs((reversed ? left : right) - screenX);
+    if (left <= screenX && screenX <= right) return before < after ? from : to;
     if (Math.min(before, after) < distance) {
       distance = Math.min(before, after);
       caret = before < after ? from : to;
@@ -78,10 +88,10 @@ export function textCaretAt(element: CanvasSceneTextElement, [x, y]: [number, nu
   offsets.push(line.length);
   let dx = x - element.x;
   const width = measure(line);
-  const rtl = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u;
   if (rtl.test(line)) {
     const span = group?.querySelectorAll('tspan')[row];
-    if (span?.getNumberOfChars?.() === line.length) return start + visualCaret(span, offsets, x);
+    const caret = span && visualCaret(span, offsets, x);
+    if (caret !== undefined) return start + caret;
     if (rtl.test(line.trimStart().charAt(0))) dx = width - dx;
   }
   if (dx <= 0) return start;
