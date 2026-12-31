@@ -25,6 +25,7 @@ export type WorkspaceAppStoreData = {
   appSearchQuery: string;
   installedAppsLoading: boolean;
   workspaceAppsLoading: boolean;
+  workspaceAppsReadyForWorkspaceId: string | null;
   refreshingInstalledApps: boolean;
   launchingInstalledAppIds: string[];
   pendingWorkspaceAppIds: string[];
@@ -34,6 +35,7 @@ export type WorkspaceAppStoreData = {
   embeddedWorkspaceAppId: string | null;
   pendingEmbedWorkspaceAppId: string | null;
   appError: CommandError | null;
+  alternateWindowError: CommandError | null;
 };
 
 export type WorkspaceAppStore = WorkspaceAppStoreData & {
@@ -69,6 +71,10 @@ export type WorkspaceAppStore = WorkspaceAppStoreData & {
   clearAppError: () => void;
   reset: () => void;
 };
+
+function launchKey(workspaceId: string, installedAppId: string) {
+  return `${workspaceId}\0${installedAppId}`;
+}
 
 function toCommandError(error: unknown): CommandError {
   if (error instanceof AppApiError) {
@@ -109,6 +115,7 @@ export const initialWorkspaceAppStoreData: WorkspaceAppStoreData = {
   appSearchQuery: '',
   installedAppsLoading: false,
   workspaceAppsLoading: false,
+  workspaceAppsReadyForWorkspaceId: null,
   refreshingInstalledApps: false,
   launchingInstalledAppIds: [],
   pendingWorkspaceAppIds: [],
@@ -118,9 +125,12 @@ export const initialWorkspaceAppStoreData: WorkspaceAppStoreData = {
   embeddedWorkspaceAppId: null,
   pendingEmbedWorkspaceAppId: null,
   appError: null,
+  alternateWindowError: null,
 };
 
 let workspaceAppsRequestSeq = 0;
+let launchedDuringWorkspaceAppsLoad: WorkspaceApp[] = [];
+let activeWorkspaceAppsListRequestSeq: number | null = null;
 let installedAppsRequestSeq = 0;
 let initialMacScan: Promise<InstalledApp[]> | undefined;
 let embedPreviewSeq = 0;
@@ -137,15 +147,22 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       return;
     }
     const seq = ++workspaceAppsRequestSeq;
+    set({ workspaceAppsReadyForWorkspaceId: null });
+    activeWorkspaceAppsListRequestSeq = seq;
+    launchedDuringWorkspaceAppsLoad = [];
     try {
-      const workspaceApps = await appApi.listWorkspaceApps({ workspaceId });
+      const listed = await appApi.listWorkspaceApps({ workspaceId });
       if (seq !== workspaceAppsRequestSeq) {
         return;
       }
       if (get().currentWorkspaceId !== workspaceId) {
         return;
       }
+      const workspaceApps = launchedDuringWorkspaceAppsLoad.reduce(upsertWorkspaceApp, listed);
+      launchedDuringWorkspaceAppsLoad = [];
+      activeWorkspaceAppsListRequestSeq = null;
       set({
+        workspaceAppsReadyForWorkspaceId: workspaceId,
         workspaceApps,
         workspaceAppsByWorkspaceId: {
           ...get().workspaceAppsByWorkspaceId,
@@ -160,8 +177,12 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       if (get().currentWorkspaceId !== workspaceId) {
         return;
       }
+      launchedDuringWorkspaceAppsLoad = [];
+      activeWorkspaceAppsListRequestSeq = null;
+      const { [workspaceId]: _stale, ...loadedWorkspaces } = get().workspaceAppsByWorkspaceId;
       set({
         workspaceAppsLoading: false,
+        workspaceAppsByWorkspaceId: loadedWorkspaces,
         appError: toCommandError(error),
       });
     }
@@ -169,28 +190,38 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
 
   async loadWorkspaceApps(workspaceId) {
     const seq = ++workspaceAppsRequestSeq;
+    activeWorkspaceAppsListRequestSeq = seq;
+    launchedDuringWorkspaceAppsLoad = [];
     const sameWorkspace = get().currentWorkspaceId === workspaceId;
-    if (!sameWorkspace) {
-      embedPreviewSeq += 1;
-      if (get().embeddedWorkspaceAppId || get().pendingEmbedWorkspaceAppId) {
-        await get().releaseEmbeddedWindow();
-      }
-    }
+    const embeddedWorkspaceAppId = get().embeddedWorkspaceAppId;
+    const pendingEmbedWorkspaceAppId = get().pendingEmbedWorkspaceAppId;
     set({
       currentWorkspaceId: workspaceId,
+      workspaceAppsReadyForWorkspaceId: null,
       workspaceApps: sameWorkspace ? get().workspaceApps : [],
       workspaceAppsLoading: true,
       appError: null,
-      embeddedWorkspaceAppId: sameWorkspace ? get().embeddedWorkspaceAppId : null,
-      pendingEmbedWorkspaceAppId: sameWorkspace ? get().pendingEmbedWorkspaceAppId : null,
+      embeddedWorkspaceAppId: sameWorkspace ? embeddedWorkspaceAppId : null,
+      pendingEmbedWorkspaceAppId: sameWorkspace ? pendingEmbedWorkspaceAppId : null,
     });
+    if (!sameWorkspace) {
+      embedPreviewSeq += 1;
+      if (embeddedWorkspaceAppId || pendingEmbedWorkspaceAppId) {
+        await get().releaseEmbeddedWindow();
+      }
+      if (seq !== workspaceAppsRequestSeq) return;
+    }
 
     try {
-      const workspaceApps = await appApi.listWorkspaceApps({ workspaceId });
+      const listed = await appApi.listWorkspaceApps({ workspaceId });
       if (seq !== workspaceAppsRequestSeq) {
         return;
       }
+      const workspaceApps = launchedDuringWorkspaceAppsLoad.reduce(upsertWorkspaceApp, listed);
+      launchedDuringWorkspaceAppsLoad = [];
+      activeWorkspaceAppsListRequestSeq = null;
       set({
+        workspaceAppsReadyForWorkspaceId: workspaceId,
         workspaceApps,
         workspaceAppsByWorkspaceId: {
           ...get().workspaceAppsByWorkspaceId,
@@ -202,8 +233,12 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       if (seq !== workspaceAppsRequestSeq) {
         return;
       }
+      launchedDuringWorkspaceAppsLoad = [];
+      activeWorkspaceAppsListRequestSeq = null;
+      const { [workspaceId]: _stale, ...loadedWorkspaces } = get().workspaceAppsByWorkspaceId;
       set({
         workspaceAppsLoading: false,
+        workspaceAppsByWorkspaceId: loadedWorkspaces,
         appError: toCommandError(error),
       });
     }
@@ -285,8 +320,10 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
   },
 
   async addAndLaunchApp(workspaceId, installedAppId) {
+    const key = launchKey(workspaceId, installedAppId);
+    if (get().launchingInstalledAppIds.includes(key)) return null;
     set({
-      launchingInstalledAppIds: uniqueIds(get().launchingInstalledAppIds, installedAppId),
+      launchingInstalledAppIds: uniqueIds(get().launchingInstalledAppIds, key),
       appError: null,
     });
 
@@ -299,17 +336,16 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
           : (get().workspaceAppsByWorkspaceId[workspaceId] ?? []),
         launched,
       );
-      if (stillCurrent) {
-        workspaceAppsRequestSeq += 1;
+      const loadingCurrent = stillCurrent && get().workspaceAppsLoading;
+      if (stillCurrent && activeWorkspaceAppsListRequestSeq === workspaceAppsRequestSeq) {
+        launchedDuringWorkspaceAppsLoad.push(launched);
       }
       set({
         workspaceApps: stillCurrent ? cached : get().workspaceApps,
-        workspaceAppsByWorkspaceId: {
-          ...get().workspaceAppsByWorkspaceId,
-          [workspaceId]: cached,
-        },
-        workspaceAppsLoading: stillCurrent ? false : get().workspaceAppsLoading,
-        launchingInstalledAppIds: withoutId(get().launchingInstalledAppIds, installedAppId),
+        workspaceAppsByWorkspaceId: loadingCurrent
+          ? get().workspaceAppsByWorkspaceId
+          : { ...get().workspaceAppsByWorkspaceId, [workspaceId]: cached },
+        launchingInstalledAppIds: withoutId(get().launchingInstalledAppIds, key),
         installedApps: stillCurrent
           ? get().installedApps.map((app) =>
               app.id === installedAppId ? { ...app, alreadyInWorkspace: true } : app,
@@ -317,6 +353,9 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
           : get().installedApps,
         appDialogOpen: stillCurrent ? false : get().appDialogOpen,
       });
+      if (stillCurrent && !loadingCurrent && get().workspaceAppsReadyForWorkspaceId !== workspaceId) {
+        await get().reloadWorkspaceAppsIfCurrent(workspaceId);
+      }
       return launched;
     } catch (error) {
       const appError = toCommandError(error);
@@ -330,7 +369,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
           : app,
       );
       set({
-        launchingInstalledAppIds: withoutId(get().launchingInstalledAppIds, installedAppId),
+        launchingInstalledAppIds: withoutId(get().launchingInstalledAppIds, key),
         appError: stillCurrent ? appError : get().appError,
         workspaceApps: stillCurrent ? cached : get().workspaceApps,
         workspaceAppsByWorkspaceId: {
@@ -338,18 +377,8 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
           [workspaceId]: cached,
         },
       });
-      try {
-        const refreshed = await appApi.listWorkspaceApps({ workspaceId });
-        set({
-          workspaceApps:
-            get().currentWorkspaceId === workspaceId ? refreshed : get().workspaceApps,
-          workspaceAppsByWorkspaceId: {
-            ...get().workspaceAppsByWorkspaceId,
-            [workspaceId]: refreshed,
-          },
-        });
-      } catch {
-        // Keep the local card list; the banner already shows the launch error.
+      if (get().currentWorkspaceId === workspaceId) {
+        await get().reloadWorkspaceAppsIfCurrent(workspaceId);
       }
       return null;
     }
@@ -424,7 +453,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
   },
 
   async handleInstalledAppAction(workspaceId, app) {
-    if (get().launchingInstalledAppIds.includes(app.id)) {
+    if (get().launchingInstalledAppIds.includes(launchKey(workspaceId, app.id))) {
       return;
     }
 
@@ -568,6 +597,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
     set({
       pendingWorkspaceAppIds: uniqueIds(get().pendingWorkspaceAppIds, workspaceAppId),
       appError: null,
+      alternateWindowError: null,
     });
 
     try {
@@ -618,6 +648,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
             ...get().windowsByWorkspaceAppId,
             [workspaceAppId]: windows,
           },
+          alternateWindowError: hasRunning && appError.code === ERROR_CODES.WINDOW_CLOSED ? appError : null,
           workspaceApps,
           workspaceAppsByWorkspaceId: workspaceId
             ? { ...get().workspaceAppsByWorkspaceId, [workspaceId]: workspaceApps }
@@ -803,6 +834,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       currentWorkspaceId: null,
       workspaceApps: [],
       workspaceAppsLoading: false,
+      workspaceAppsReadyForWorkspaceId: null,
       embeddedWorkspaceAppId: null,
       pendingEmbedWorkspaceAppId: null,
     });
@@ -818,6 +850,8 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
 
   reset() {
     workspaceAppsRequestSeq += 1;
+    launchedDuringWorkspaceAppsLoad = [];
+    activeWorkspaceAppsListRequestSeq = null;
     installedAppsRequestSeq += 1;
     embedPreviewSeq += 1;
     set({ ...initialWorkspaceAppStoreData });

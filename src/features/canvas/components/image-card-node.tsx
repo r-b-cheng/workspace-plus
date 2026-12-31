@@ -1,4 +1,4 @@
-import { ImageOff } from 'lucide-react';
+import { Camera, ImageOff, X } from 'lucide-react';
 import { NodeResizer, type Node, type NodeProps } from '@xyflow/react';
 
 import { CanvasNodeHandles } from '@/features/canvas/components/canvas-node-handles';
@@ -11,40 +11,42 @@ export function ImageCardNode({ id, data, selected }: NodeProps<Node<CanvasFlowD
   const missing = data.imageMissing || !data.imageUrl;
 
   return (
-    <div className="relative h-full w-full" data-testid={`canvas-image-node-${id}`}>
-      <div
-        className={cn(
-          'h-full w-full overflow-hidden rounded-[10px] border border-border bg-card shadow-sm',
-          selected && 'ring-2 ring-ring',
+    <div className="studio-image relative h-full w-full" data-testid={`canvas-image-node-${id}`}>
+      <NodeResizer minWidth={120} minHeight={90} isVisible={selected} />
+      <div className={cn(
+        'grid h-full w-full place-items-center overflow-hidden rounded-[18px] border border-border bg-card shadow-md',
+        selected && 'ring-2 ring-ring',
+      )}>
+        {missing ? (
+          <div
+            className="flex flex-col items-center gap-1 px-3 text-center text-xs text-muted-foreground"
+            data-testid={`image-missing-${id}`}
+          >
+            <ImageOff size={18} />
+            图片缺失或无法加载
+          </div>
+        ) : (
+          <img
+            src={data.imageUrl}
+            alt={data.title ?? '白板图片'}
+            className="pointer-events-none h-full min-h-0 w-full min-w-0 object-contain"
+          />
         )}
-      >
-        <NodeResizer minWidth={120} minHeight={90} isVisible={selected} />
-        <div className="flex items-center justify-between gap-2 border-b border-border/70 px-2.5 py-1.5">
-          <span className="truncate text-xs font-medium text-muted-foreground">{data.title ?? '图片'}</span>
-          {selected ? (
-            <button
-              type="button"
-              className="nodrag rounded px-1.5 py-0.5 text-xs text-destructive hover:bg-destructive/10"
-              data-testid={`delete-canvas-node-${id}`}
-              onClick={() => deleteNodes([id])}
-            >
-              删除
-            </button>
-          ) : null}
+        <div className="absolute right-3 bottom-3 flex max-w-[85%] items-center gap-1.5 rounded-full border border-white/50 bg-black/45 px-3 py-1 text-xs font-medium text-white backdrop-blur-md">
+          <Camera size={14} className="shrink-0" />
+          <span className="truncate">{data.title ?? '图片'}</span>
         </div>
-        <div className="grid h-[calc(100%-34px)] place-items-center overflow-hidden bg-[#f8fbff]">
-          {missing ? (
-            <div
-              className="flex flex-col items-center gap-1 px-3 text-center text-xs text-muted-foreground"
-              data-testid={`image-missing-${id}`}
-            >
-              <ImageOff size={18} />
-              图片缺失或无法加载
-            </div>
-          ) : (
-            <img src={data.imageUrl} alt={data.title ?? '白板图片'} className="pointer-events-none max-h-full max-w-full object-contain" />
-          )}
-        </div>
+        {selected && (
+          <button
+            type="button"
+            className="nodrag absolute top-3 right-3 grid size-7 place-items-center rounded-full bg-black/45 text-white"
+            data-testid={`delete-canvas-node-${id}`}
+            aria-label="删除图片"
+            onClick={() => deleteNodes([id])}
+          >
+            <X size={15} />
+          </button>
+        )}
       </div>
       <CanvasNodeHandles nodeId={id} />
     </div>

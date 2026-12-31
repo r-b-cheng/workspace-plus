@@ -1,9 +1,8 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { AppWindow, ArrowUpRight, Folder, Search } from 'lucide-react';
+import { AppWindow, ArrowUpRight, Folder, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
 import { toAppApiError } from '@/features/api/tauri-client';
-import { cn } from '@/lib/cn';
 import { userMessageForError } from '@/lib/errors';
 
 import { loadSearchData, openResult, searchResults, type SearchData, type SearchResult } from './results';
@@ -96,9 +95,9 @@ export function MenuSearch() {
 
   const warning = error || (data?.partial ? '部分软件未能加载' : '');
   return (
-    <main className="flex h-screen flex-col overflow-hidden border bg-popover" onKeyDown={handleKeyDown}>
-      <div className="flex items-center gap-3 border-b px-4 py-3">
-        <Search className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+    <main className="menu-search glass flex flex-col overflow-hidden" onKeyDown={handleKeyDown}>
+      <div className="mx-3.5 flex h-9 shrink-0 items-center gap-2 rounded-lg bg-card px-3 ring-1 ring-input focus-within:ring-2 focus-within:ring-ring">
+        <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         <input
           ref={input}
           autoFocus
@@ -107,7 +106,7 @@ export function MenuSearch() {
           aria-controls="results"
           aria-expanded={true}
           aria-activedescendant={results[index] ? `result-${index}` : undefined}
-          className="min-w-0 flex-1 outline-none placeholder:text-muted-foreground"
+          className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           placeholder="搜索工作区和软件"
           value={query}
           onChange={(event) => {
@@ -115,23 +114,28 @@ export function MenuSearch() {
             setIndex(0);
           }}
         />
+      </div>
+      {/* Keep Tab from the focused input on Close, even with the title above it. */}
+      <header className="order-first flex shrink-0 items-center justify-between pt-2.5 pr-3 pb-2 pl-4">
+        <h1 className="text-base font-semibold">切换工作现场</h1>
         <button
           aria-label="关闭搜索"
+          title="关闭搜索 (Esc)"
           onClick={() => void dismiss()}
-          className="rounded border px-1.5 text-xs text-muted-foreground hover:bg-muted"
+          className="grid size-6 place-items-center rounded-full hover:bg-(--soft)"
         >
-          esc
+          <X className="size-4" aria-hidden />
         </button>
-      </div>
+      </header>
       {warning && (
-        <div role="alert" className="flex justify-between gap-2 px-4 pt-2 text-sm text-destructive">
+        <div role="alert" className="flex shrink-0 justify-between gap-2 px-4 pt-2 text-sm text-destructive">
           {warning}
           <button disabled={busy} onClick={() => void refresh()} className="shrink-0 text-primary">
             重新加载
           </button>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
         {!results.length && !warning && (
           <p role="status" className="py-10 text-center text-sm text-muted-foreground">
             {!data ? '正在加载…' : data.workspaces.length ? '没有匹配的工作区或软件' : '在主窗口创建工作区后即可搜索'}
@@ -153,21 +157,24 @@ export function MenuSearch() {
                   setIndex(i);
                   void open(result);
                 }}
-                className={cn(
-                  'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm',
-                  i === index ? 'bg-accent text-accent-foreground' : 'hover:bg-muted',
-                )}
+                className="group flex h-[38px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm hover:bg-(--soft) aria-selected:bg-primary aria-selected:text-primary-foreground"
               >
-                <Icon className="size-4 shrink-0" aria-hidden />
+                <Icon className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden />
                 <span className="min-w-0 flex-1 truncate font-medium">{result.title}</span>
-                {result.app && <span className="max-w-32 truncate text-xs text-muted-foreground">{result.workspace.name}</span>}
-                <span className="shrink-0 text-xs text-muted-foreground">{result.actionLabel}</span>
+                {result.app && (
+                  <span className="max-w-32 truncate text-xs text-muted-foreground group-aria-selected:text-inherit">
+                    {result.workspace.name}
+                  </span>
+                )}
+                <span className="shrink-0 text-[13px] text-muted-foreground group-aria-selected:text-inherit">
+                  {result.actionLabel}
+                </span>
               </button>
             );
           })}
         </div>
       </div>
-      <footer className="flex items-center justify-between border-t bg-secondary px-4 py-2.5 text-xs">
+      <footer className="flex h-9 shrink-0 items-center justify-between border-t px-4 text-xs">
         <span className="text-muted-foreground">{busy ? '正在打开…' : '↑ ↓ 选择　↵ 打开'}</span>
         <button disabled={busy} onClick={() => void open()} className="flex items-center gap-1 text-primary hover:underline">
           打开主窗口 <ArrowUpRight className="size-3.5" aria-hidden />

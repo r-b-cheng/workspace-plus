@@ -31,6 +31,86 @@ describe('addAndLaunchApp 不串工作区', () => {
     vi.mocked(appApi.releaseEmbeddedWindow).mockReset();
   });
 
+  it('资源列表重载失败后即使错误提示被清除也不复用旧的完整列表', async () => {
+    const existing = mockWorkspaceApp({ workspaceId: 'ws-b' });
+    vi.mocked(appApi.listWorkspaceApps).mockResolvedValueOnce([existing]).mockRejectedValueOnce(new Error('database unavailable'));
+    await useWorkspaceAppStore.getState().loadWorkspaceApps('ws-b');
+    expect(useWorkspaceAppStore.getState().workspaceAppsByWorkspaceId['ws-b']).toHaveLength(1);
+    await useWorkspaceAppStore.getState().loadWorkspaceApps('ws-b');
+    useWorkspaceAppStore.setState({ appError: null });
+    expect(useWorkspaceAppStore.getState().workspaceAppsByWorkspaceId).not.toHaveProperty('ws-b');
+  });
+
+  it('启动先于返回工作区列表完成时不丢弃完整列表', async () => {
+    const first = mockWorkspaceApp({ id: 'wa-first', workspaceId: 'ws-b', installedAppId: 'app-chrome' });
+    const second = mockWorkspaceApp({ id: 'wa-second', workspaceId: 'ws-b', installedAppId: 'app-code' });
+    let finishList!: (apps: typeof first[]) => void;
+    let finishLaunch!: (app: typeof first) => void;
+    vi.mocked(appApi.listWorkspaceApps).mockReturnValue(new Promise((resolve) => { finishList = resolve; }));
+    vi.mocked(appApi.launchWorkspaceApp).mockReturnValue(new Promise((resolve) => { finishLaunch = resolve; }));
+    const launching = useWorkspaceAppStore.getState().addAndLaunchApp('ws-b', 'app-chrome');
+    const loading = useWorkspaceAppStore.getState().loadWorkspaceApps('ws-b');
+    finishLaunch(first);
+    await launching;
+    expect(useWorkspaceAppStore.getState().workspaceAppsLoading).toBe(true);
+    expect(useWorkspaceAppStore.getState().workspaceAppsByWorkspaceId).not.toHaveProperty('ws-b');
+    finishList([second]);
+    await loading;
+    expect(useWorkspaceAppStore.getState().workspaceApps.map((app) => app.id)).toEqual(['wa-second', 'wa-first']);
+  });
+
+  it('预览释放期间旧工作区启动完成不会混入新工作区列表', async () => {
+    const oldApp = mockWorkspaceApp({ id: 'wa-old', workspaceId: 'ws-a', installedAppId: 'app-chrome' });
+    const newApp = mockWorkspaceApp({ id: 'wa-new', workspaceId: 'ws-b', installedAppId: 'app-code' });
+    let finishLaunch!: (app: typeof oldApp) => void;
+    let finishRelease!: () => void;
+    vi.mocked(appApi.launchWorkspaceApp).mockReturnValue(new Promise((resolve) => { finishLaunch = resolve; }));
+    vi.mocked(appApi.releaseEmbeddedWindow).mockReturnValue(new Promise((resolve) => { finishRelease = () => resolve({ released: true }); }));
+    vi.mocked(appApi.listWorkspaceApps).mockResolvedValue([newApp]);
+    useWorkspaceAppStore.setState({ currentWorkspaceId: 'ws-a', embeddedWorkspaceAppId: 'wa-old' });
+
+    const launching = useWorkspaceAppStore.getState().addAndLaunchApp('ws-a', 'app-chrome');
+    const loading = useWorkspaceAppStore.getState().loadWorkspaceApps('ws-b');
+    finishLaunch(oldApp);
+    await launching;
+    finishRelease();
+    await loading;
+
+    expect(useWorkspaceAppStore.getState().workspaceApps.map((app) => app.id)).toEqual(['wa-new']);
+    expect(useWorkspaceAppStore.getState().workspaceAppsByWorkspaceId['ws-a']?.map((app) => app.id)).toEqual(['wa-old']);
+  });
+
+  it('列表失败后新增应用须重新获取完整列表才可标记资源就绪', async () => {
+    const first = mockWorkspaceApp({ id: 'wa-first', workspaceId: 'ws-b', installedAppId: 'app-chrome' });
+    const second = mockWorkspaceApp({ id: 'wa-second', workspaceId: 'ws-b', installedAppId: 'app-code' });
+    vi.mocked(appApi.listWorkspaceApps)
+      .mockRejectedValueOnce(new Error('database unavailable'))
+      .mockResolvedValueOnce([first, second]);
+    vi.mocked(appApi.launchWorkspaceApp).mockResolvedValue(first);
+    await useWorkspaceAppStore.getState().loadWorkspaceApps('ws-b');
+    expect(useWorkspaceAppStore.getState().workspaceAppsReadyForWorkspaceId).toBeNull();
+    await useWorkspaceAppStore.getState().addAndLaunchApp('ws-b', 'app-chrome');
+    expect(appApi.listWorkspaceApps).toHaveBeenCalledTimes(2);
+    expect(useWorkspaceAppStore.getState().workspaceApps.map((app) => app.id)).toEqual(['wa-first', 'wa-second']);
+    expect(useWorkspaceAppStore.getState().workspaceAppsReadyForWorkspaceId).toBe('ws-b');
+  });
+
+  it('失败启动的刷新使之前延迟的列表响应失效', async () => {
+    const launching = mockWorkspaceApp({ id: 'wa-first', workspaceId: 'ws-b', status: 'launching' });
+    const failed = mockWorkspaceApp({ id: 'wa-first', workspaceId: 'ws-b', status: 'launchFailed' });
+    let finishOldList!: (apps: typeof launching[]) => void;
+    vi.mocked(appApi.listWorkspaceApps)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOldList = resolve; }))
+      .mockResolvedValueOnce([failed]);
+    vi.mocked(appApi.launchWorkspaceApp).mockRejectedValue(new Error('failed'));
+    useWorkspaceAppStore.setState({ currentWorkspaceId: 'ws-b', workspaceApps: [launching] });
+    const loading = useWorkspaceAppStore.getState().loadWorkspaceApps('ws-b');
+    await useWorkspaceAppStore.getState().addAndLaunchApp('ws-b', launching.installedAppId);
+    finishOldList([launching]);
+    await loading;
+    expect(useWorkspaceAppStore.getState().workspaceApps.map((app) => app.status)).toEqual(['launchFailed']);
+  });
+
   it('启动返回前切到另一工作区时，不把 A 的软件画到 B', async () => {
     const launched = mockWorkspaceApp({
       id: 'wa-a',
@@ -77,6 +157,21 @@ describe('addAndLaunchApp 不串工作区', () => {
     expect(state.workspaceAppsByWorkspaceId['ws-a']?.map((app) => app.id)).toEqual(['wa-a']);
     expect(state.workspaceAppsByWorkspaceId['ws-b']?.map((app) => app.id)).toEqual(['wa-b']);
     expect(state.installedApps[0]?.alreadyInWorkspace).toBe(false);
+  });
+
+  it('同一应用的重复启动仅在相同工作区内去重', async () => {
+    const finish: Record<string, (value: ReturnType<typeof mockWorkspaceApp>) => void> = {};
+    vi.mocked(appApi.launchWorkspaceApp).mockImplementation(({ workspaceId }) => new Promise((resolve) => {
+      finish[workspaceId] = resolve;
+    }));
+    const a = useWorkspaceAppStore.getState().addAndLaunchApp('ws-a', 'app-chrome');
+    expect(await useWorkspaceAppStore.getState().addAndLaunchApp('ws-a', 'app-chrome')).toBeNull();
+    const b = useWorkspaceAppStore.getState().addAndLaunchApp('ws-b', 'app-chrome');
+    expect(appApi.launchWorkspaceApp).toHaveBeenCalledTimes(2);
+    finish['ws-a'](mockWorkspaceApp({ workspaceId: 'ws-a', installedAppId: 'app-chrome' }));
+    finish['ws-b'](mockWorkspaceApp({ workspaceId: 'ws-b', installedAppId: 'app-chrome' }));
+    await Promise.all([a, b]);
+    expect(useWorkspaceAppStore.getState().launchingInstalledAppIds).toEqual([]);
   });
 
   it('预览返回前切到另一工作区时，不把 A 的预览态画到 B，并释放宿主', async () => {
@@ -345,7 +440,7 @@ describe('预览请求世代与定向释放', () => {
     vi.mocked(appApi.releaseEmbeddedWindow).mockImplementation(
       () =>
         new Promise((resolve) => {
-          finishRelease = resolve;
+          finishRelease = () => resolve({ released: true });
         }),
     );
 

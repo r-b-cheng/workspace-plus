@@ -11,7 +11,7 @@ import { cn } from '@/lib/cn';
 import type { WorkspaceApp, WorkspaceAppWindow } from '@/lib/types';
 
 export const REMOVE_WORKSPACE_APP_COPY = '移出工作区不会关闭真实窗口，也不会卸载软件。';
-export const WINDOW_CLOSED_HINT = '窗口已关闭，可以重新打开。';
+export const WINDOW_CLOSED_HINT = '当前任务没有可用窗口，可以重新打开。';
 
 const EMPTY_WINDOWS: WorkspaceAppWindow[] = [];
 
