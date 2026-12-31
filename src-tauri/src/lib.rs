@@ -27,7 +27,7 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        commands::settings::emit_quick_switch_open(app);
+                        commands::settings::open_quick_switch(app);
                     }
                 })
                 .build(),
