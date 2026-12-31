@@ -189,6 +189,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     if (!textDraft) return;
     const { element } = textDraft;
     if (text) onSelectElements([element.id]);
+    else removeSceneElements([element.id]);
     setTextDraft(null);
     if (returnFocus) svgRef.current?.focus({ preventScroll: true });
   }
@@ -640,7 +641,6 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
                 // Keep the debounced workspace snapshot current even if the
                 // editor is unmounted by a task switch without a blur event.
                 if (text) upsertSceneElements([{ ...textDraft.element, text }]);
-                else removeSceneElements([textDraft.element.id]);
               }}
               onFinish={finishText}
             />,

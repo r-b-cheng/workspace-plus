@@ -128,6 +128,21 @@ describe('绘图文字编辑', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
+  it('清空再输入保留文字层级，清空后直接完成才移除文字', () => {
+    const cover = { type: 'rect', id: 'cover', x: 20, y: 100, width: 10, height: 10 } as const;
+    mount(label, cover);
+    clickElement('t', 40, 120);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    fireEvent.change(editor(), { target: { value: '' } });
+    fireEvent.change(editor(), { target: { value: '替换' } });
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    expect(store().scene.elements).toEqual([{ ...label, text: '替换' }, cover]);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    fireEvent.change(editor(), { target: { value: '' } });
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    expect(store().scene.elements).toEqual([cover]);
+  });
+
   it('从右到左文字按显示顺序命中，包括夹在拉丁文字中的反向片段', () => {
     mount({ ...label, text: 'אבג\nAאבB' });
     clickElement('t', 21, 110);
