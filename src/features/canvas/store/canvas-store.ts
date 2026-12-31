@@ -114,6 +114,9 @@ let dirtyRevision = 0;
 let pendingSave: { revision: number; done: Promise<void> } | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let hydrateSeq = 0;
+let pendingImageImports = 0;
+let imageImportGeneration = 0;
+let imageImportWaiters: Array<() => void> = [];
 
 function toCommandError(error: unknown): CommandError {
   if (error instanceof AppApiError) {
@@ -168,13 +171,18 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       return;
     }
 
-    if (!sameWorkspace && previous.dirty) {
+    if (!sameWorkspace && (previous.dirty || pendingImageImports > 0)) {
       if (!hasHydratedCanvas(previous)) {
         return;
       }
       const outgoingSeq = canvasRequestSeq;
       set({ canvasLoading: true, canvasError: null });
-      // An image import started before the switch may finish during a write.
+      while (pendingImageImports > 0) {
+        await new Promise<void>((resolve) => imageImportWaiters.push(resolve));
+        if (outgoingSeq !== canvasRequestSeq || get().workspaceId !== previous.workspaceId) {
+          return;
+        }
+      }
       while (get().dirty) {
         await get().flushSave();
         const afterFlush = get();
@@ -240,6 +248,10 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
   },
 
   clearCanvas() {
+    imageImportGeneration += 1;
+    pendingImageImports = 0;
+    for (const resolve of imageImportWaiters) resolve();
+    imageImportWaiters = [];
     canvasRequestSeq += 1;
     hydrateSeq += 1;
     clearSaveTimer();
@@ -530,6 +542,8 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       set({ canvasError: { code: 'Validation', message: '只支持图片文件。' } });
       return null;
     }
+    const importGeneration = imageImportGeneration;
+    pendingImageImports += 1;
     try {
       assertImageSize(file);
       const contentBase64 = await blobToBase64(file);
@@ -576,6 +590,14 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       }
       set({ canvasError: toCommandError(error) });
       return null;
+    } finally {
+      if (importGeneration === imageImportGeneration) {
+        pendingImageImports -= 1;
+        if (pendingImageImports === 0) {
+          for (const resolve of imageImportWaiters) resolve();
+          imageImportWaiters = [];
+        }
+      }
     }
   },
 

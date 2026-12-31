@@ -231,6 +231,52 @@ describe('canvas store 工作区隔离与保存重试', () => {
     expect(useCanvasStore.getState().nodes).toEqual(saved.nodes);
   });
 
+  it('图片资源写入迟于画布保存时等待导入再保存原工作区', async () => {
+    vi.mocked(canvasApi.getCanvas).mockImplementation(async ({ workspaceId }) => mockCanvas({ workspaceId }));
+    let finishAsset!: (asset: Awaited<ReturnType<typeof canvasApi.saveCanvasAsset>>) => void;
+    vi.mocked(canvasApi.saveCanvasAsset).mockReturnValueOnce(new Promise((resolve) => {
+      finishAsset = resolve;
+    }));
+    const store = useCanvasStore.getState();
+    await store.loadCanvas('ws-1');
+    const note = store.createMarkdownCard()!;
+    const importing = store.addImageFromFile(new File(['image'], 'shot.png', { type: 'image/png' }), 'clipboard');
+    const switching = store.loadCanvas('ws-2');
+    await vi.waitFor(() => expect(canvasApi.saveCanvasAsset).toHaveBeenCalledTimes(1));
+    expect(useCanvasStore.getState().workspaceId).toBe('ws-1');
+    expect(canvasApi.getCanvas).toHaveBeenCalledTimes(1);
+    vi.mocked(canvasApi.saveCanvas).mockImplementation(async ({ workspaceId, nodes }) => mockCanvas({ workspaceId, nodes: nodes as Canvas['nodes'] }));
+    finishAsset({ id: 'asset-1', assetType: 'canvas_image', fileName: 'shot.png', mimeType: 'image/png', storagePath: 'asset-1.png', source: 'clipboard', createdAt: '2026-08-21T10:00:00Z' });
+    const image = await importing;
+    await switching;
+    expect(image).toMatchObject({ workspaceId: 'ws-1', assetId: 'asset-1' });
+    expect(canvasApi.saveCanvas).toHaveBeenLastCalledWith(expect.objectContaining({
+      workspaceId: 'ws-1',
+      nodes: [expect.objectContaining({ id: note.id }), expect.objectContaining({ assetId: 'asset-1' })],
+    }));
+    expect(useCanvasStore.getState().workspaceId).toBe('ws-2');
+  });
+
+  it('切换干净画布时等待已接受的图片写入后再保存', async () => {
+    vi.mocked(canvasApi.getCanvas).mockImplementation(async ({ workspaceId }) => mockCanvas({ workspaceId }));
+    let finishAsset!: (asset: Awaited<ReturnType<typeof canvasApi.saveCanvasAsset>>) => void;
+    vi.mocked(canvasApi.saveCanvasAsset).mockReturnValueOnce(new Promise((resolve) => {
+      finishAsset = resolve;
+    }));
+    const store = useCanvasStore.getState();
+    await store.loadCanvas('ws-1');
+    const importing = store.addImageFromFile(new File(['image'], 'shot.png', { type: 'image/png' }), 'clipboard');
+    const switching = store.loadCanvas('ws-2');
+    await vi.waitFor(() => expect(canvasApi.saveCanvasAsset).toHaveBeenCalledTimes(1));
+    expect(useCanvasStore.getState().workspaceId).toBe('ws-1');
+    vi.mocked(canvasApi.saveCanvas).mockImplementation(async ({ workspaceId, nodes }) => mockCanvas({ workspaceId, nodes: nodes as Canvas['nodes'] }));
+    finishAsset({ id: 'asset-2', assetType: 'canvas_image', fileName: 'shot.png', mimeType: 'image/png', storagePath: 'asset-2.png', source: 'clipboard', createdAt: '2026-08-21T10:00:00Z' });
+    await importing;
+    await switching;
+    expect(canvasApi.saveCanvas).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'ws-1', nodes: [expect.objectContaining({ assetId: 'asset-2' })] }));
+    expect(useCanvasStore.getState().workspaceId).toBe('ws-2');
+  });
+
   it('切换保存期间完成的图片导入会随原工作区一起保存', async () => {
     vi.mocked(canvasApi.getCanvas).mockImplementation(async ({ workspaceId }) => mockCanvas({ workspaceId }));
     vi.mocked(canvasApi.saveCanvasAsset).mockResolvedValueOnce({
@@ -254,11 +300,11 @@ describe('canvas store 工作区隔离与保存重试', () => {
     const switching = store.loadCanvas('ws-2');
     const image = await importing;
     expect(image).toMatchObject({ workspaceId: 'ws-1', assetId: 'asset-1' });
-    vi.mocked(canvasApi.saveCanvas).mockResolvedValueOnce(mockCanvas({ nodes: [note, image!] }));
-    finishSave(mockCanvas({ nodes: [note] }));
+    expect(canvasApi.saveCanvas).toHaveBeenCalledTimes(1);
+    finishSave(mockCanvas({ nodes: [note, image!] }));
     await switching;
 
-    expect(canvasApi.saveCanvas).toHaveBeenCalledTimes(2);
+    expect(canvasApi.saveCanvas).toHaveBeenCalledTimes(1);
     expect(canvasApi.saveCanvas).toHaveBeenLastCalledWith(expect.objectContaining({
       workspaceId: 'ws-1',
       nodes: [expect.objectContaining({ id: note.id }), expect.objectContaining({ assetId: 'asset-1' })],
