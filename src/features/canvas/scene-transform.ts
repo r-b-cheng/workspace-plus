@@ -64,6 +64,12 @@ export function estimateTextSize(text: string, fontSize: number, fontFamily?: Ca
   return { width, height };
 }
 
+// Keep SVG coordinates and selection bounds in the same finite range even
+// when opposite endpoints would overflow a subtraction. Keep scene data raw.
+export function penCoordinate(value: number) {
+  return Math.max(-1e9, Math.min(1e9, value));
+}
+
 export function boundingBox(element: CanvasSceneElement): BoundingBox {
   if (element.type === 'rect' || element.type === 'ellipse') {
     return { x: element.x, y: element.y, width: element.width, height: element.height };
@@ -90,7 +96,9 @@ export function boundingBox(element: CanvasSceneElement): BoundingBox {
     if (!Number.isFinite(minX)) {
       return { x: 0, y: 0, width: 0, height: 0 };
     }
-    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+    const x = penCoordinate(minX);
+    const y = penCoordinate(minY);
+    return { x, y, width: penCoordinate(maxX) - x, height: penCoordinate(maxY) - y };
   }
   const size = estimateTextSize(element.text, element.fontSize ?? DEFAULT_SCENE_FONT_SIZE, element.fontFamily);
   return { x: element.x, y: element.y, width: size.width, height: size.height };
@@ -401,12 +409,10 @@ function resizePath(
   const minSide = Math.min(box.width, box.height);
   const minScale = minSide > 0 ? MIN_SHAPE_SIZE / minSide : 0;
   const scale = Math.max(distance(pointer, anchor) / origin, minScale);
-  return {
-    ...element,
-    points: element.points.map(
-      ([x, y]) => [anchor.x + (x - anchor.x) * scale, anchor.y + (y - anchor.y) * scale] as [number, number],
-    ),
-  };
+  const points = element.points.map(([x, y]): [number, number] =>
+    [anchor.x + (x - anchor.x) * scale, anchor.y + (y - anchor.y) * scale]);
+  if (points.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) return element;
+  return { ...element, points };
 }
 
 function resizeText(
