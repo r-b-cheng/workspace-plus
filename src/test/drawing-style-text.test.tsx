@@ -11,6 +11,7 @@ const viewport = { x: 0, y: 0, zoom: 1 };
 vi.mock('@xyflow/react', async (importOriginal) => ({
   ...await importOriginal<typeof import('@xyflow/react')>(),
   useViewport: () => viewport,
+  useStore: (select: (size: { width: number; height: number }) => number) => select({ width: 800, height: 600 }),
   useReactFlow: () => ({
     screenToFlowPosition: ({ x, y }: { x: number; y: number }) => ({
       x: (x - viewport.x) / viewport.zoom,
@@ -125,6 +126,16 @@ describe('绘图文字编辑', () => {
     fireEvent.pointerUp(window, point(60, 150));
     expect(store().scene.elements).toEqual([{ ...label, x: 50, y: 140 }]);
     expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('靠近右下角的编辑框限制在缩放后的可见区域内，保存仍沿用原坐标', () => {
+    viewport.zoom = 2;
+    mount({ ...label, x: 390, y: 295 });
+    fireEvent.doubleClick(screen.getByTestId('canvas-drawing-element-t'), point(391, 296));
+    fireEvent.change(editor(), { target: { value: '很长的一行文字\n第二行\n第三行' } });
+    expect(editor()).toHaveStyle({ top: '544px', left: '636px', width: '80px', height: '26px', transform: 'scale(2)' });
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    expect(store().scene.elements[0]).toMatchObject({ x: 390, y: 295, text: '很长的一行文字\n第二行\n第三行' });
   });
 
   it('更换选区丢弃旧命中，空行点击定位行首，点击其他对象会结束编辑', () => {
