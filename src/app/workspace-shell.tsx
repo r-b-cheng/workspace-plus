@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AddAppDialog } from '@/features/apps/components/add-app-dialog';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog';
 import { CurrentWorkspaceHeader } from '@/features/apps/components/current-workspace-header';
 import { useWorkspaceAppStore } from '@/features/apps/store/workspace-app-store';
 import { useMenuSearch } from '@/features/menu-search/use-menu-search';
@@ -65,6 +69,7 @@ export function WorkspaceShell() {
     .map((key) => key.slice(`${selectedWorkspaceId}\0`.length));
   const pendingWorkspaceAppIds = useWorkspaceAppStore((state) => state.pendingWorkspaceAppIds);
   const appError = useWorkspaceAppStore((state) => state.appError);
+  const clearAppError = useWorkspaceAppStore((state) => state.clearAppError);
   const alternateWindowError = useWorkspaceAppStore((state) => state.alternateWindowError);
   const loadWorkspaceApps = useWorkspaceAppStore((state) => state.loadWorkspaceApps);
   const clearWorkspaceApps = useWorkspaceAppStore((state) => state.clearWorkspaceApps);
@@ -88,6 +93,8 @@ export function WorkspaceShell() {
   const clearCanvas = useCanvasStore((state) => state.clearCanvas);
   const retrySave = useCanvasStore((state) => state.retrySave);
 
+  const windowClosedReturnFocusRef = useRef<HTMLElement | null>(null);
+  const windowClosedReturnCardRef = useRef<HTMLElement | null>(null);
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -220,7 +227,23 @@ export function WorkspaceShell() {
   }, []);
 
   return (
-    <main className="flex h-screen overflow-hidden bg-background text-foreground" data-testid="workspace-shell">
+    <main
+      className="flex h-screen overflow-hidden bg-background text-foreground"
+      data-testid="workspace-shell"
+      onClickCapture={(event) => {
+        if (event.target instanceof Element && event.target.closest('[data-slot="dialog-content"], [data-slot="dialog-overlay"]')) {
+          return;
+        }
+        const button = event.target instanceof Element ? event.target.closest('button') : null;
+        const appId = button?.closest<HTMLElement>('[data-workspace-app-card-id]')?.dataset.workspaceAppCardId;
+        windowClosedReturnFocusRef.current = button;
+        windowClosedReturnCardRef.current = button?.closest<HTMLElement>('article[data-workspace-app-card-id]')
+          ?? (appId
+            ? Array.from(document.querySelectorAll<HTMLElement>('article[data-workspace-app-card-id]'))
+              .find((card) => card.dataset.workspaceAppCardId === appId) ?? null
+            : null);
+      }}
+    >
       <WorkspaceSidebar
         workspaces={workspaces}
         selectedWorkspaceId={selectedWorkspaceId}
@@ -259,17 +282,13 @@ export function WorkspaceShell() {
             {workspaceError.message}
           </p>
         )}
-        {appError && (
+        {appError && !isWindowClosedError(appError) && (
           <p
             role="alert"
             className="mx-4 max-h-20 shrink-0 overflow-auto rounded-lg bg-destructive/10 px-3 py-2 text-sm break-words text-destructive"
-            data-testid={isWindowClosedError(appError) ? 'window-closed-banner' : 'app-error-banner'}
+            data-testid="app-error-banner"
           >
-            {isWindowClosedError(appError)
-              ? appError === alternateWindowError
-                ? '所选窗口已关闭，可以切换到其他窗口。'
-                : '当前任务没有可用窗口，可以重新打开。'
-              : appError.message}
+            {appError.message}
           </p>
         )}
 
@@ -321,6 +340,51 @@ export function WorkspaceShell() {
           </div>
         )}
       </section>
+
+      <Dialog
+        open={Boolean(appError && isWindowClosedError(appError))}
+        onOpenChange={(open) => {
+          if (!open) clearAppError();
+        }}
+      >
+        <DialogContent
+          data-testid="window-closed-dialog"
+          className="nokey sm:max-w-md"
+          onOpenAutoFocus={() => {
+            windowClosedReturnFocusRef.current ??= document.activeElement instanceof HTMLElement
+              ? document.activeElement : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const reopen = windowClosedReturnCardRef.current?.querySelector<HTMLElement>(
+              '[data-testid^="workspace-app-reopen-button-"]',
+            );
+            const original = windowClosedReturnFocusRef.current;
+            const card = windowClosedReturnCardRef.current;
+            const fallback = card?.isConnected
+              ? card.querySelector<HTMLElement>('[data-testid="workspace-app-windows-toggle"]')
+                ?? card.querySelector<HTMLElement>('[data-testid="workspace-app-activate-button"]')
+              : null;
+            (card?.classList.contains('studio-resource') && original?.isConnected
+              ? original
+              : reopen ?? (original?.isConnected ? original : fallback))?.focus();
+            windowClosedReturnFocusRef.current = null;
+            windowClosedReturnCardRef.current = null;
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>窗口已关闭</DialogTitle>
+            <DialogDescription>
+              {appError === alternateWindowError
+                ? '所选窗口已关闭，可以切换到其他窗口。'
+                : '当前任务没有可用窗口，可以重新打开。'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" onClick={clearAppError}>知道了</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <CreateWorkspaceDialog
         open={createDialogOpen}

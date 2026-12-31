@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,7 +12,7 @@ import { WINDOW_CLOSED_HINT } from '@/features/apps/components/workspace-app-car
 import { useWorkspaceAppStore } from '@/features/apps/store/workspace-app-store';
 import { useCanvasStore } from '@/features/canvas/store/canvas-store';
 import { useWorkspaceStore } from '@/features/workspaces/store/workspace-store';
-import { mockCanvas, mockWorkspace, mockWorkspaceApp, mockWorkspaceAppWindow } from '@/test/fixtures';
+import { mockCanvas, mockCanvasNode, mockWorkspace, mockWorkspaceApp, mockWorkspaceAppWindow } from '@/test/fixtures';
 
 vi.mock('@/features/api/workspace-api', () => ({
   workspaceApi: {
@@ -69,6 +69,17 @@ describe('窗口关闭提示与重开', () => {
     vi.mocked(appApi.launchWorkspaceApp).mockReset();
   });
 
+  it('点击运行中的窗口时成功聚焦，不显示关闭弹窗', async () => {
+    const user = userEvent.setup();
+    vi.mocked(appApi.focusWorkspaceApp).mockResolvedValue(mockWorkspaceApp({ status: 'running' }));
+    render(<WorkspaceShell />);
+    await user.click(await screen.findByTestId('current-workspace-title'));
+    await user.click(screen.getByRole('button', { name: '管理关联资源' }));
+    await user.click(await screen.findByTestId('workspace-app-activate-button'));
+    await waitFor(() => expect(appApi.focusWorkspaceApp).toHaveBeenCalledWith({ workspaceAppId: 'wa-1' }));
+    expect(screen.queryByTestId('window-closed-dialog')).not.toBeInTheDocument();
+  });
+
   it('focus 返回 WindowClosed 时出现关闭提示和重开，且不重载冲掉状态', async () => {
     const user = userEvent.setup();
     vi.mocked(appApi.focusWorkspaceApp).mockRejectedValue(new AppApiError('WindowClosed', 'gone'));
@@ -81,11 +92,115 @@ describe('窗口关闭提示与重开', () => {
 
     await user.click(screen.getByTestId('workspace-app-activate-button'));
 
-    expect(await screen.findByTestId('window-closed-banner')).toHaveTextContent(WINDOW_CLOSED_HINT);
+    expect(await screen.findByTestId('window-closed-dialog')).toHaveTextContent(WINDOW_CLOSED_HINT);
     expect(screen.getByTestId('window-closed-hint')).toHaveTextContent(WINDOW_CLOSED_HINT);
     expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).toBeInTheDocument();
     expect(screen.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'closed');
+    act(() => {
+      useCanvasStore.getState().upsertSceneElements([{ id: 'drawing-1', type: 'text', x: 4, y: 4, text: '保留' }]);
+      useCanvasStore.getState().setSelectedElementIds(['drawing-1']);
+    });
+    fireEvent.keyDown(screen.getByTestId('window-closed-dialog'), { key: 'Delete' });
+    fireEvent.keyDown(screen.getByTestId('window-closed-dialog'), { key: 'ArrowRight' });
+    expect(useCanvasStore.getState().scene.elements).toEqual([
+      expect.objectContaining({ id: 'drawing-1', x: 4, y: 4 }),
+    ]);
+    await user.click(screen.getByRole('button', { name: '知道了' }));
+    expect(screen.queryByTestId('window-closed-dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).toHaveFocus();
+    expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).toBeInTheDocument();
     expect(vi.mocked(appApi.listWorkspaceApps).mock.calls.length).toBe(listCallsAfterLoad);
+    vi.mocked(appApi.launchWorkspaceApp).mockResolvedValue(mockWorkspaceApp({ status: 'running' }));
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(appApi.launchWorkspaceApp).toHaveBeenCalled());
+  });
+
+  it('弹窗内的删除键不会删除仍选中的便签卡', async () => {
+    const note = mockCanvasNode({ id: 'note-1', nodeType: 'sticky' });
+    vi.mocked(canvasApi.getCanvas).mockResolvedValue(mockCanvas({ workspaceId: 'ws-1', nodes: [note] }));
+    vi.mocked(appApi.focusWorkspaceApp).mockRejectedValue(new AppApiError('WindowClosed', 'gone'));
+    const user = userEvent.setup();
+    render(<WorkspaceShell />);
+    await user.click(await screen.findByTestId('current-workspace-title'));
+    await user.click(screen.getByRole('button', { name: '管理关联资源' }));
+    const flowNode = await screen.findByTestId('rf__node-note-1');
+    fireEvent.click(flowNode);
+    expect(flowNode).toHaveClass('selected');
+    await user.click(screen.getByTestId('workspace-app-activate-button'));
+    const dialog = await screen.findByTestId('window-closed-dialog');
+    expect(dialog).toHaveClass('nokey');
+    expect(flowNode).toHaveClass('selected');
+    screen.getByRole('button', { name: '知道了' }).focus();
+    await user.keyboard('{Delete}{Backspace}');
+    await waitFor(() => expect(flowNode).toHaveClass('selected'));
+    expect(useCanvasStore.getState().nodes).toContainEqual(expect.objectContaining({ id: 'note-1' }));
+    expect(canvasApi.deleteCanvasNode).not.toHaveBeenCalled();
+  });
+
+  it('画布卡片触发关闭弹窗时不跳到已打开的资源面板', async () => {
+    const user = userEvent.setup();
+    vi.mocked(appApi.focusWorkspaceApp).mockRejectedValue(new AppApiError('WindowClosed', 'gone'));
+    render(<WorkspaceShell />);
+    await user.click(await screen.findByTestId('current-workspace-title'));
+    await user.click(screen.getByRole('button', { name: '管理关联资源' }));
+    const canvasButton = (await screen.findByTestId('canvas-resource-card')).querySelector('button')!;
+    fireEvent.click(canvasButton);
+    expect(await screen.findByTestId('window-closed-dialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '知道了' }));
+    expect(canvasButton).toHaveFocus();
+    expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).not.toHaveFocus();
+    vi.mocked(appApi.launchWorkspaceApp).mockResolvedValue(mockWorkspaceApp({ status: 'running' }));
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(appApi.launchWorkspaceApp).toHaveBeenCalled());
+  });
+
+  it('另一应用的标签发现窗口关闭时，不把焦点给上次点击的资源卡', async () => {
+    const platform = navigator.platform;
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Linux' });
+    try {
+      const user = userEvent.setup();
+      vi.mocked(appApi.listWorkspaceApps).mockResolvedValue([
+        mockWorkspaceApp({ id: 'wa-1', status: 'closed' }),
+        mockWorkspaceApp({ id: 'wa-2', installedAppId: 'app-other', name: 'Other' }),
+      ]);
+      vi.mocked(windowApi.listWorkspaceAppWindows).mockResolvedValue([]);
+      vi.mocked(appApi.focusWorkspaceApp).mockRejectedValue(new AppApiError('WindowClosed', 'gone'));
+      render(<WorkspaceShell />);
+      await user.click(await screen.findByTestId('current-workspace-title'));
+      await user.click(screen.getByRole('button', { name: '管理关联资源' }));
+      await user.click((await screen.findAllByTestId('workspace-app-windows-toggle'))[0]);
+      await user.click(screen.getByTestId('workspace-app-tab-wa-2'));
+      expect(await screen.findByTestId('window-closed-dialog')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: '知道了' }));
+      expect(screen.getByTestId('workspace-app-reopen-button-wa-2')).toHaveFocus();
+      expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).not.toHaveFocus();
+      vi.mocked(appApi.launchWorkspaceApp).mockResolvedValue(mockWorkspaceApp({ id: 'wa-2', installedAppId: 'app-other' }));
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(appApi.launchWorkspaceApp).toHaveBeenCalledWith(
+        expect.objectContaining({ installedAppId: 'app-other' }),
+      ));
+    } finally {
+      Object.defineProperty(navigator, 'platform', { configurable: true, value: platform });
+    }
+  });
+
+  it('窗口列表项移除后，弹窗关闭时焦点回到同应用的列表按钮', async () => {
+    const user = userEvent.setup();
+    const old = mockWorkspaceAppWindow({ id: 'nw-closed', status: 'running', title: 'Old' });
+    const sibling = mockWorkspaceAppWindow({ id: 'nw-other', status: 'running', title: 'Other' });
+    vi.mocked(windowApi.listWorkspaceAppWindows)
+      .mockResolvedValueOnce([old, sibling])
+      .mockResolvedValue([sibling]);
+    vi.mocked(windowApi.focusNativeWindow).mockRejectedValue(new AppApiError('WindowClosed', 'gone'));
+    render(<WorkspaceShell />);
+    await user.click(await screen.findByTestId('current-workspace-title'));
+    await user.click(screen.getByRole('button', { name: '管理关联资源' }));
+    await user.click(await screen.findByTestId('workspace-app-windows-toggle'));
+    await user.click((await screen.findAllByTestId('workspace-app-window-item'))[0]);
+    expect(await screen.findByTestId('window-closed-dialog')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByTestId('workspace-app-window-item')).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: '知道了' }));
+    expect(screen.getByTestId('workspace-app-windows-toggle')).toHaveFocus();
   });
 
   it('选中的窗口失效但仍有其他窗口时提供切换提示', async () => {
@@ -98,7 +213,7 @@ describe('窗口关闭提示与重开', () => {
     await act(async () => {
       await useWorkspaceAppStore.getState().focusNativeWindow('nw-closed', 'wa-1');
     });
-    expect(screen.getByTestId('window-closed-banner')).toHaveTextContent('所选窗口已关闭，可以切换到其他窗口。');
+    expect(screen.getByTestId('window-closed-dialog')).toHaveTextContent('所选窗口已关闭，可以切换到其他窗口。');
   });
 
   it('启动失败发生在资源成功加载之后，画布仍显示已关联的失败卡片', async () => {
