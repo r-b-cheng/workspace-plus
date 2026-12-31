@@ -59,6 +59,27 @@ describe('addAndLaunchApp 不串工作区', () => {
     expect(useWorkspaceAppStore.getState().workspaceApps.map((app) => app.id)).toEqual(['wa-second', 'wa-first']);
   });
 
+  it('预览释放期间旧工作区启动完成不会混入新工作区列表', async () => {
+    const oldApp = mockWorkspaceApp({ id: 'wa-old', workspaceId: 'ws-a', installedAppId: 'app-chrome' });
+    const newApp = mockWorkspaceApp({ id: 'wa-new', workspaceId: 'ws-b', installedAppId: 'app-code' });
+    let finishLaunch!: (app: typeof oldApp) => void;
+    let finishRelease!: () => void;
+    vi.mocked(appApi.launchWorkspaceApp).mockReturnValue(new Promise((resolve) => { finishLaunch = resolve; }));
+    vi.mocked(appApi.releaseEmbeddedWindow).mockReturnValue(new Promise((resolve) => { finishRelease = () => resolve({ released: true }); }));
+    vi.mocked(appApi.listWorkspaceApps).mockResolvedValue([newApp]);
+    useWorkspaceAppStore.setState({ currentWorkspaceId: 'ws-a', embeddedWorkspaceAppId: 'wa-old' });
+
+    const launching = useWorkspaceAppStore.getState().addAndLaunchApp('ws-a', 'app-chrome');
+    const loading = useWorkspaceAppStore.getState().loadWorkspaceApps('ws-b');
+    finishLaunch(oldApp);
+    await launching;
+    finishRelease();
+    await loading;
+
+    expect(useWorkspaceAppStore.getState().workspaceApps.map((app) => app.id)).toEqual(['wa-new']);
+    expect(useWorkspaceAppStore.getState().workspaceAppsByWorkspaceId['ws-a']?.map((app) => app.id)).toEqual(['wa-old']);
+  });
+
   it('列表失败后新增应用须重新获取完整列表才可标记资源就绪', async () => {
     const first = mockWorkspaceApp({ id: 'wa-first', workspaceId: 'ws-b', installedAppId: 'app-chrome' });
     const second = mockWorkspaceApp({ id: 'wa-second', workspaceId: 'ws-b', installedAppId: 'app-code' });

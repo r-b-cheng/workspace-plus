@@ -193,21 +193,24 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
     activeWorkspaceAppsListRequestSeq = seq;
     launchedDuringWorkspaceAppsLoad = [];
     const sameWorkspace = get().currentWorkspaceId === workspaceId;
-    if (!sameWorkspace) {
-      embedPreviewSeq += 1;
-      if (get().embeddedWorkspaceAppId || get().pendingEmbedWorkspaceAppId) {
-        await get().releaseEmbeddedWindow();
-      }
-    }
+    const embeddedWorkspaceAppId = get().embeddedWorkspaceAppId;
+    const pendingEmbedWorkspaceAppId = get().pendingEmbedWorkspaceAppId;
     set({
       currentWorkspaceId: workspaceId,
       workspaceAppsReadyForWorkspaceId: null,
       workspaceApps: sameWorkspace ? get().workspaceApps : [],
       workspaceAppsLoading: true,
       appError: null,
-      embeddedWorkspaceAppId: sameWorkspace ? get().embeddedWorkspaceAppId : null,
-      pendingEmbedWorkspaceAppId: sameWorkspace ? get().pendingEmbedWorkspaceAppId : null,
+      embeddedWorkspaceAppId: sameWorkspace ? embeddedWorkspaceAppId : null,
+      pendingEmbedWorkspaceAppId: sameWorkspace ? pendingEmbedWorkspaceAppId : null,
     });
+    if (!sameWorkspace) {
+      embedPreviewSeq += 1;
+      if (embeddedWorkspaceAppId || pendingEmbedWorkspaceAppId) {
+        await get().releaseEmbeddedWindow();
+      }
+      if (seq !== workspaceAppsRequestSeq) return;
+    }
 
     try {
       const listed = await appApi.listWorkspaceApps({ workspaceId });
