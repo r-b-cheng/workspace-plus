@@ -38,7 +38,7 @@ jobs:
           app="$mount/Workspace Plus.app"
           test -L "$mount/Applications"
           test "v$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$GITHUB_REF_NAME"
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/workspace-hub"
+          lipo "$app/Contents/MacOS/workspace-hub" -verify_arch arm64 x86_64
           codesign --verify --deep --strict "$app"
           shasum -a 256 "$image" > SHA256SUMS
       - name: Publish verified DMG
