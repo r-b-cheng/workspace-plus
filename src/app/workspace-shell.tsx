@@ -94,6 +94,7 @@ export function WorkspaceShell() {
   const retrySave = useCanvasStore((state) => state.retrySave);
 
   const windowClosedReturnFocusRef = useRef<HTMLElement | null>(null);
+  const windowClosedReturnCardRef = useRef<HTMLElement | null>(null);
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -226,7 +227,18 @@ export function WorkspaceShell() {
   }, []);
 
   return (
-    <main className="flex h-screen overflow-hidden bg-background text-foreground" data-testid="workspace-shell">
+    <main
+      className="flex h-screen overflow-hidden bg-background text-foreground"
+      data-testid="workspace-shell"
+      onClickCapture={(event) => {
+        const button = event.target instanceof Element ? event.target.closest('button') : null;
+        const card = button?.closest<HTMLElement>('[data-workspace-app-card-id]');
+        if (button && card) {
+          windowClosedReturnFocusRef.current = button;
+          windowClosedReturnCardRef.current = card;
+        }
+      }}
+    >
       <WorkspaceSidebar
         workspaces={workspaces}
         selectedWorkspaceId={selectedWorkspaceId}
@@ -334,13 +346,17 @@ export function WorkspaceShell() {
           data-testid="window-closed-dialog"
           className="sm:max-w-md"
           onOpenAutoFocus={() => {
-            windowClosedReturnFocusRef.current = document.activeElement instanceof HTMLElement
+            windowClosedReturnFocusRef.current ??= document.activeElement instanceof HTMLElement
               ? document.activeElement : null;
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            windowClosedReturnFocusRef.current?.focus();
+            const reopen = windowClosedReturnCardRef.current?.querySelector<HTMLElement>(
+              '[data-testid^="workspace-app-reopen-button-"]',
+            );
+            (reopen ?? windowClosedReturnFocusRef.current)?.focus();
             windowClosedReturnFocusRef.current = null;
+            windowClosedReturnCardRef.current = null;
           }}
         >
           <DialogHeader>

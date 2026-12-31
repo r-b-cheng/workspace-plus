@@ -107,9 +107,12 @@ describe('窗口关闭提示与重开', () => {
     ]);
     await user.click(screen.getByRole('button', { name: '知道了' }));
     expect(screen.queryByTestId('window-closed-dialog')).not.toBeInTheDocument();
-    expect(screen.getByTestId('workspace-app-activate-button')).toHaveFocus();
+    expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).toHaveFocus();
     expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).toBeInTheDocument();
     expect(vi.mocked(appApi.listWorkspaceApps).mock.calls.length).toBe(listCallsAfterLoad);
+    vi.mocked(appApi.launchWorkspaceApp).mockResolvedValue(mockWorkspaceApp({ status: 'running' }));
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(appApi.launchWorkspaceApp).toHaveBeenCalled());
   });
 
   it('选中的窗口失效但仍有其他窗口时提供切换提示', async () => {
