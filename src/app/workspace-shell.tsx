@@ -231,12 +231,16 @@ export function WorkspaceShell() {
       className="flex h-screen overflow-hidden bg-background text-foreground"
       data-testid="workspace-shell"
       onClickCapture={(event) => {
-        const button = event.target instanceof Element ? event.target.closest('button') : null;
-        const card = button?.closest<HTMLElement>('[data-workspace-app-card-id]');
-        if (button && card) {
-          windowClosedReturnFocusRef.current = button;
-          windowClosedReturnCardRef.current = card;
+        if (event.target instanceof Element && event.target.closest('[data-slot="dialog-content"], [data-slot="dialog-overlay"]')) {
+          return;
         }
+        const button = event.target instanceof Element ? event.target.closest('button') : null;
+        const appId = button?.closest<HTMLElement>('[data-workspace-app-card-id]')?.dataset.workspaceAppCardId;
+        windowClosedReturnFocusRef.current = button;
+        windowClosedReturnCardRef.current = appId
+          ? Array.from(document.querySelectorAll<HTMLElement>('article[data-workspace-app-card-id]'))
+            .find((card) => card.dataset.workspaceAppCardId === appId) ?? null
+          : null;
       }}
     >
       <WorkspaceSidebar

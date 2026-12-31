@@ -115,6 +115,36 @@ describe('窗口关闭提示与重开', () => {
     await waitFor(() => expect(appApi.launchWorkspaceApp).toHaveBeenCalled());
   });
 
+  it('另一应用的标签发现窗口关闭时，不把焦点给上次点击的资源卡', async () => {
+    const platform = navigator.platform;
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Linux' });
+    try {
+      const user = userEvent.setup();
+      vi.mocked(appApi.listWorkspaceApps).mockResolvedValue([
+        mockWorkspaceApp({ id: 'wa-1', status: 'closed' }),
+        mockWorkspaceApp({ id: 'wa-2', installedAppId: 'app-other', name: 'Other' }),
+      ]);
+      vi.mocked(windowApi.listWorkspaceAppWindows).mockResolvedValue([]);
+      vi.mocked(appApi.focusWorkspaceApp).mockRejectedValue(new AppApiError('WindowClosed', 'gone'));
+      render(<WorkspaceShell />);
+      await user.click(await screen.findByTestId('current-workspace-title'));
+      await user.click(screen.getByRole('button', { name: '管理关联资源' }));
+      await user.click((await screen.findAllByTestId('workspace-app-windows-toggle'))[0]);
+      await user.click(screen.getByTestId('workspace-app-tab-wa-2'));
+      expect(await screen.findByTestId('window-closed-dialog')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: '知道了' }));
+      expect(screen.getByTestId('workspace-app-reopen-button-wa-2')).toHaveFocus();
+      expect(screen.getByTestId('workspace-app-reopen-button-wa-1')).not.toHaveFocus();
+      vi.mocked(appApi.launchWorkspaceApp).mockResolvedValue(mockWorkspaceApp({ id: 'wa-2', installedAppId: 'app-other' }));
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(appApi.launchWorkspaceApp).toHaveBeenCalledWith(
+        expect.objectContaining({ installedAppId: 'app-other' }),
+      ));
+    } finally {
+      Object.defineProperty(navigator, 'platform', { configurable: true, value: platform });
+    }
+  });
+
   it('选中的窗口失效但仍有其他窗口时提供切换提示', async () => {
     vi.mocked(windowApi.focusNativeWindow).mockRejectedValue(new AppApiError('WindowClosed', 'gone'));
     vi.mocked(windowApi.listWorkspaceAppWindows).mockResolvedValue([

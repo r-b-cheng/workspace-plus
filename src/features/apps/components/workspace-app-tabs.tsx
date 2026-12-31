@@ -39,6 +39,7 @@ export function WorkspaceAppTabs({
                 app.status === 'running' && 'border-primary/40',
               )}
               data-testid={`workspace-app-tab-${app.id}`}
+              data-workspace-app-card-id={app.id}
               onClick={() => onActivate(app)}
             >
               <span className="min-w-0 max-w-full truncate">{app.alias ?? app.name}</span>
@@ -60,6 +61,7 @@ export function WorkspaceAppTabs({
               variant="ghost"
               className="h-auto min-w-0 max-w-full shrink whitespace-normal rounded-none px-4 py-2.5"
               data-testid={`workspace-app-tab-${app.id}`}
+              data-workspace-app-card-id={app.id}
               onClick={() => onActivate(app)}
             >
               <span className="min-w-0 max-w-full truncate">{app.alias ?? app.name}</span>
