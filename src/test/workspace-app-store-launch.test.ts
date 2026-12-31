@@ -59,6 +59,37 @@ describe('addAndLaunchApp 不串工作区', () => {
     expect(useWorkspaceAppStore.getState().workspaceApps.map((app) => app.id)).toEqual(['wa-second', 'wa-first']);
   });
 
+  it('列表失败后新增应用须重新获取完整列表才可标记资源就绪', async () => {
+    const first = mockWorkspaceApp({ id: 'wa-first', workspaceId: 'ws-b', installedAppId: 'app-chrome' });
+    const second = mockWorkspaceApp({ id: 'wa-second', workspaceId: 'ws-b', installedAppId: 'app-code' });
+    vi.mocked(appApi.listWorkspaceApps)
+      .mockRejectedValueOnce(new Error('database unavailable'))
+      .mockResolvedValueOnce([first, second]);
+    vi.mocked(appApi.launchWorkspaceApp).mockResolvedValue(first);
+    await useWorkspaceAppStore.getState().loadWorkspaceApps('ws-b');
+    expect(useWorkspaceAppStore.getState().workspaceAppsReadyForWorkspaceId).toBeNull();
+    await useWorkspaceAppStore.getState().addAndLaunchApp('ws-b', 'app-chrome');
+    expect(appApi.listWorkspaceApps).toHaveBeenCalledTimes(2);
+    expect(useWorkspaceAppStore.getState().workspaceApps.map((app) => app.id)).toEqual(['wa-first', 'wa-second']);
+    expect(useWorkspaceAppStore.getState().workspaceAppsReadyForWorkspaceId).toBe('ws-b');
+  });
+
+  it('失败启动的刷新使之前延迟的列表响应失效', async () => {
+    const launching = mockWorkspaceApp({ id: 'wa-first', workspaceId: 'ws-b', status: 'launching' });
+    const failed = mockWorkspaceApp({ id: 'wa-first', workspaceId: 'ws-b', status: 'launchFailed' });
+    let finishOldList!: (apps: typeof launching[]) => void;
+    vi.mocked(appApi.listWorkspaceApps)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOldList = resolve; }))
+      .mockResolvedValueOnce([failed]);
+    vi.mocked(appApi.launchWorkspaceApp).mockRejectedValue(new Error('failed'));
+    useWorkspaceAppStore.setState({ currentWorkspaceId: 'ws-b', workspaceApps: [launching] });
+    const loading = useWorkspaceAppStore.getState().loadWorkspaceApps('ws-b');
+    await useWorkspaceAppStore.getState().addAndLaunchApp('ws-b', launching.installedAppId);
+    finishOldList([launching]);
+    await loading;
+    expect(useWorkspaceAppStore.getState().workspaceApps.map((app) => app.status)).toEqual(['launchFailed']);
+  });
+
   it('启动返回前切到另一工作区时，不把 A 的软件画到 B', async () => {
     const launched = mockWorkspaceApp({
       id: 'wa-a',
@@ -388,7 +419,7 @@ describe('预览请求世代与定向释放', () => {
     vi.mocked(appApi.releaseEmbeddedWindow).mockImplementation(
       () =>
         new Promise((resolve) => {
-          finishRelease = resolve;
+          finishRelease = () => resolve({ released: true });
         }),
     );
 

@@ -25,6 +25,7 @@ export type WorkspaceAppStoreData = {
   appSearchQuery: string;
   installedAppsLoading: boolean;
   workspaceAppsLoading: boolean;
+  workspaceAppsReadyForWorkspaceId: string | null;
   refreshingInstalledApps: boolean;
   launchingInstalledAppIds: string[];
   pendingWorkspaceAppIds: string[];
@@ -114,6 +115,7 @@ export const initialWorkspaceAppStoreData: WorkspaceAppStoreData = {
   appSearchQuery: '',
   installedAppsLoading: false,
   workspaceAppsLoading: false,
+  workspaceAppsReadyForWorkspaceId: null,
   refreshingInstalledApps: false,
   launchingInstalledAppIds: [],
   pendingWorkspaceAppIds: [],
@@ -145,6 +147,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       return;
     }
     const seq = ++workspaceAppsRequestSeq;
+    set({ workspaceAppsReadyForWorkspaceId: null });
     activeWorkspaceAppsListRequestSeq = seq;
     launchedDuringWorkspaceAppsLoad = [];
     try {
@@ -159,6 +162,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       launchedDuringWorkspaceAppsLoad = [];
       activeWorkspaceAppsListRequestSeq = null;
       set({
+        workspaceAppsReadyForWorkspaceId: workspaceId,
         workspaceApps,
         workspaceAppsByWorkspaceId: {
           ...get().workspaceAppsByWorkspaceId,
@@ -197,6 +201,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
     }
     set({
       currentWorkspaceId: workspaceId,
+      workspaceAppsReadyForWorkspaceId: null,
       workspaceApps: sameWorkspace ? get().workspaceApps : [],
       workspaceAppsLoading: true,
       appError: null,
@@ -213,6 +218,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       launchedDuringWorkspaceAppsLoad = [];
       activeWorkspaceAppsListRequestSeq = null;
       set({
+        workspaceAppsReadyForWorkspaceId: workspaceId,
         workspaceApps,
         workspaceAppsByWorkspaceId: {
           ...get().workspaceAppsByWorkspaceId,
@@ -344,6 +350,9 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
           : get().installedApps,
         appDialogOpen: stillCurrent ? false : get().appDialogOpen,
       });
+      if (stillCurrent && !loadingCurrent && get().workspaceAppsReadyForWorkspaceId !== workspaceId) {
+        await get().reloadWorkspaceAppsIfCurrent(workspaceId);
+      }
       return launched;
     } catch (error) {
       const appError = toCommandError(error);
@@ -365,18 +374,8 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
           [workspaceId]: cached,
         },
       });
-      try {
-        const refreshed = await appApi.listWorkspaceApps({ workspaceId });
-        set({
-          workspaceApps:
-            get().currentWorkspaceId === workspaceId ? refreshed : get().workspaceApps,
-          workspaceAppsByWorkspaceId: {
-            ...get().workspaceAppsByWorkspaceId,
-            [workspaceId]: refreshed,
-          },
-        });
-      } catch {
-        // Keep the local card list; the banner already shows the launch error.
+      if (get().currentWorkspaceId === workspaceId) {
+        await get().reloadWorkspaceAppsIfCurrent(workspaceId);
       }
       return null;
     }
@@ -832,6 +831,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       currentWorkspaceId: null,
       workspaceApps: [],
       workspaceAppsLoading: false,
+      workspaceAppsReadyForWorkspaceId: null,
       embeddedWorkspaceAppId: null,
       pendingEmbedWorkspaceAppId: null,
     });

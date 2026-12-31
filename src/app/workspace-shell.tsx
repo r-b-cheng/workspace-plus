@@ -298,7 +298,7 @@ export function WorkspaceShell() {
                 previewActive={workspaceView === 'preview'}
                 resourcesReady={!workspaceAppsLoading &&
                   useWorkspaceAppStore.getState().currentWorkspaceId === selectedWorkspace.id &&
-                  Object.hasOwn(useWorkspaceAppStore.getState().workspaceAppsByWorkspaceId, selectedWorkspace.id)}
+                  useWorkspaceAppStore.getState().workspaceAppsReadyForWorkspaceId === selectedWorkspace.id}
                 workspaceApps={workspaceApps}
                 pendingAppIds={[...pendingWorkspaceAppIds, ...workspaceApps
                   .filter((app) => launchingInstalledAppIds.includes(app.installedAppId))
