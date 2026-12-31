@@ -320,3 +320,6 @@
 }
 
 .dark .studio-panel { --studio-ink: #e7eaf2; }
+@media (prefers-color-scheme: dark) {
+  :root:not(.light, [data-theme="light"]) .studio-panel { --studio-ink: #e7eaf2; }
+}
