@@ -1068,6 +1068,19 @@ fn same_app_embed_updates_bounds_without_dropping_session() {
     assert!(env.service.test_has_embed_session());
     let json = serde_json::to_string(&result).unwrap();
     assert!(!json.to_ascii_lowercase().contains("hwnd"));
+
+    let reused = env
+        .service
+        .embed_workspace_app_window(&launched.id, None, None, Some(3))
+        .unwrap();
+    assert!(reused.embedded);
+    assert_eq!(env.service.test_embed_session_preview_seq(), Some(3));
+    assert!(
+        !env.service
+            .release_embedded_window_through(Some(&launched.id), Some(1))
+            .unwrap()
+            .released
+    );
 }
 
 #[test]
@@ -1232,6 +1245,70 @@ fn stale_embed_seq_does_not_release_newer_session() {
     assert!(!result.fallback_focused);
     assert!(result.reason.is_none());
     assert!(env.service.test_has_embed_session());
+
+    // A delayed resize can target the same app after A → B → A.
+    let stale_resize = env
+        .service
+        .embed_workspace_app_window(&second.id, None, None, Some(1))
+        .unwrap();
+    assert!(!stale_resize.embedded);
+    assert!(!stale_resize.fallback_focused);
+    assert!(stale_resize.reason.is_none());
+    assert_eq!(env.service.test_embed_session_preview_seq(), Some(2));
+    assert!(!env
+        .service
+        .test_should_ignore_stale_embed(&second.id, Some(2))
+        .unwrap());
+}
+
+#[test]
+fn delayed_embed_releases_cannot_detach_a_newer_preview() {
+    let env = setup();
+    env.service
+        .test_force_embed_session_seq("ws", "a", 3)
+        .unwrap();
+
+    // Late cleanup of the first A after A → B → A.
+    let cleanup = env
+        .service
+        .release_embedded_window_through(Some("a"), Some(1))
+        .unwrap();
+    assert!(!cleanup.released);
+    // An exit issued while B was active arrives after the new A.
+    let exit = env
+        .service
+        .release_embedded_window_through(None, Some(2))
+        .unwrap();
+    assert!(!exit.released);
+    assert_eq!(env.service.test_embed_session_preview_seq(), Some(3));
+
+    let current = env
+        .service
+        .release_embedded_window_through(Some("a"), Some(3))
+        .unwrap();
+    assert!(current.released);
+    assert!(!env.service.test_has_embed_session());
+}
+
+#[test]
+fn exit_during_embed_releases_previous_window_and_cancels_pending_target() {
+    let env = setup();
+    env.service
+        .test_force_embed_session_seq("ws", "a", 1)
+        .unwrap();
+    let exit = env
+        .service
+        .release_embedded_window_through(None, Some(2))
+        .unwrap();
+    assert!(exit.released);
+    assert!(env
+        .service
+        .test_should_ignore_stale_embed("b", Some(2))
+        .unwrap());
+    assert!(!env
+        .service
+        .test_should_ignore_stale_embed("b", Some(3))
+        .unwrap());
 }
 
 #[test]

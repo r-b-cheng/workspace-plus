@@ -2,7 +2,7 @@ import { waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { appApi } from '@/features/api/app-api';
-import { useWorkspaceAppStore } from '@/features/apps/store/workspace-app-store';
+import { currentEmbedPreviewSeq, useWorkspaceAppStore } from '@/features/apps/store/workspace-app-store';
 import { mockInstalledApp, mockWorkspaceApp } from '@/test/fixtures';
 
 vi.mock('@/features/api/app-api', () => ({
@@ -115,6 +115,7 @@ describe('addAndLaunchApp 不串工作区', () => {
     });
 
     const pending = useWorkspaceAppStore.getState().embedWorkspaceAppWindow('wa-a');
+    const throughPreviewSeq = currentEmbedPreviewSeq();
     await waitFor(() => {
       expect(useWorkspaceAppStore.getState().pendingEmbedWorkspaceAppId).toBe('wa-a');
     });
@@ -142,7 +143,7 @@ describe('addAndLaunchApp 不串工作区', () => {
     expect(state.pendingEmbedWorkspaceAppId).toBeNull();
     expect(state.appError).toBeNull();
     expect(vi.mocked(appApi.releaseEmbeddedWindow).mock.calls.length).toBeGreaterThanOrEqual(2);
-    expect(appApi.releaseEmbeddedWindow).toHaveBeenCalledWith({ workspaceAppId: 'wa-a' });
+    expect(appApi.releaseEmbeddedWindow).toHaveBeenCalledWith({ workspaceAppId: 'wa-a', throughPreviewSeq });
   });
 
   it('预览失败返回前切到另一工作区时，不把 A 的错误写到 B', async () => {
@@ -237,6 +238,7 @@ describe('预览请求世代与定向释放', () => {
     });
 
     const pendingA = useWorkspaceAppStore.getState().embedWorkspaceAppWindow('wa-a');
+    const throughPreviewSeq = currentEmbedPreviewSeq();
     await waitFor(() => {
       expect(useWorkspaceAppStore.getState().pendingEmbedWorkspaceAppId).toBe('wa-a');
     });
@@ -269,7 +271,7 @@ describe('预览请求世代与定向释放', () => {
     );
     expect(mid.embeddedWorkspaceAppId).not.toBe('wa-a');
     expect(mid.pendingEmbedWorkspaceAppId).not.toBe('wa-a');
-    expect(appApi.releaseEmbeddedWindow).toHaveBeenCalledWith({ workspaceAppId: 'wa-a' });
+    expect(appApi.releaseEmbeddedWindow).toHaveBeenCalledWith({ workspaceAppId: 'wa-a', throughPreviewSeq });
     expect(
       vi.mocked(appApi.releaseEmbeddedWindow).mock.calls.every(([input]) => {
         return Boolean(input?.workspaceAppId);
@@ -311,6 +313,7 @@ describe('预览请求世代与定向释放', () => {
     });
 
     const pendingA = useWorkspaceAppStore.getState().embedWorkspaceAppWindow('wa-a');
+    const throughPreviewSeq = currentEmbedPreviewSeq();
     await waitFor(() => {
       expect(useWorkspaceAppStore.getState().pendingEmbedWorkspaceAppId).toBe('wa-a');
     });
@@ -333,8 +336,8 @@ describe('预览请求世代与定向释放', () => {
     expect(state.embeddedWorkspaceAppId).toBeNull();
     expect(state.pendingEmbedWorkspaceAppId).toBeNull();
     expect(state.appError).toBeNull();
-    expect(appApi.releaseEmbeddedWindow).toHaveBeenCalledWith();
-    expect(appApi.releaseEmbeddedWindow).toHaveBeenCalledWith({ workspaceAppId: 'wa-a' });
+    expect(appApi.releaseEmbeddedWindow).toHaveBeenCalledWith({ throughPreviewSeq });
+    expect(appApi.releaseEmbeddedWindow).toHaveBeenCalledWith({ workspaceAppId: 'wa-a', throughPreviewSeq });
   });
 
   it('releaseEmbeddedWindow 先清预览 id，不等待 command', async () => {

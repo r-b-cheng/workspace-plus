@@ -84,6 +84,7 @@ export type ReleaseEmbeddedWindowResult = {
 
 export type ReleaseEmbeddedWindowInput = {
   workspaceAppId?: string;
+  throughPreviewSeq?: number;
 };
 
 export type SetWorkspaceAppEmbedInput = {

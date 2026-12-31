@@ -969,19 +969,6 @@ impl AppService {
     ) -> Result<EmbedWorkspaceAppResult, AppError> {
         let app = self.workspace_app_dto(workspace_app_id)?;
 
-        #[cfg(windows)]
-        {
-            if self.embedded_workspace_app_id()?.as_deref() == Some(workspace_app_id) {
-                if let Some(result) = self.try_update_embedded_bounds(
-                    workspace_app_id,
-                    host_hwnd,
-                    host_bounds.as_ref(),
-                )? {
-                    return Ok(result);
-                }
-            }
-        }
-
         if self.should_ignore_stale_embed(workspace_app_id, preview_seq)? {
             return Ok(EmbedWorkspaceAppResult {
                 workspace_app: app,
@@ -989,6 +976,15 @@ impl AppService {
                 fallback_focused: false,
                 reason: None,
             });
+        }
+
+        if let Some(result) = self.try_update_embedded_bounds(
+            workspace_app_id,
+            host_hwnd,
+            host_bounds.as_ref(),
+            preview_seq,
+        )? {
+            return Ok(result);
         }
 
         // Different target (or no session): release first so a failed second
@@ -1049,7 +1045,29 @@ impl AppService {
         &self,
         workspace_app_id: Option<&str>,
     ) -> Result<ReleaseEmbeddedWindowResult, AppError> {
+        self.release_embedded_window_through(workspace_app_id, None)
+    }
+
+    pub fn release_embedded_window_through(
+        &self,
+        workspace_app_id: Option<&str>,
+        through_preview_seq: Option<u64>,
+    ) -> Result<ReleaseEmbeddedWindowResult, AppError> {
         let _ops = self.lock_embed_ops()?;
+        if let Some(cutoff) = through_preview_seq {
+            if self
+                .lock_embed()?
+                .as_ref()
+                .is_some_and(|session| session.preview_seq > cutoff)
+            {
+                return Ok(ReleaseEmbeddedWindowResult { released: false });
+            }
+            // Exit also cancels pending embeds that have yet to acquire embed_ops.
+            if workspace_app_id.is_none() {
+                let mut last_released = self.lock_last_released_preview_seq()?;
+                *last_released = (*last_released).max(cutoff);
+            }
+        }
         Ok(ReleaseEmbeddedWindowResult {
             released: self
                 .release_embedded_window_locked(workspace_app_id, None)?
@@ -1131,9 +1149,9 @@ impl AppService {
         };
         let guard = self.lock_embed()?;
         if let Some(session) = guard.as_ref() {
-            return Ok(
-                session.workspace_app_id != workspace_app_id && incoming < session.preview_seq,
-            );
+            return Ok(incoming < session.preview_seq
+                || (incoming == session.preview_seq
+                    && session.workspace_app_id != workspace_app_id));
         }
         drop(guard);
         Ok(incoming <= *self.lock_last_released_preview_seq()?)
@@ -1226,19 +1244,33 @@ impl AppService {
         self.should_ignore_stale_embed(workspace_app_id, preview_seq)
     }
 
-    #[cfg(windows)]
     fn try_update_embedded_bounds(
         &self,
         workspace_app_id: &str,
         host_hwnd: Option<isize>,
         host_bounds: Option<&HostBounds>,
+        preview_seq: Option<u64>,
     ) -> Result<Option<EmbedWorkspaceAppResult>, AppError> {
-        let session = self.lock_embed()?.clone();
-        let Some(session) = session else {
+        let mut guard = self.lock_embed()?;
+        let Some(session) = guard
+            .as_mut()
+            .filter(|session| session.workspace_app_id == workspace_app_id)
+        else {
             return Ok(None);
         };
+        // A newer preview of the same app can reuse the native window.
+        if let Some(seq) = preview_seq {
+            session.preview_seq = seq;
+        }
+        #[cfg(windows)]
+        let opaque_window_id = session.opaque_window_id.clone();
+        drop(guard);
+
+        #[cfg(not(windows))]
+        let _ = (host_hwnd, host_bounds);
+        #[cfg(windows)]
         if let Err(reason) = crate::platform::windows::embed::update_embedded_bounds(
-            &session.opaque_window_id,
+            &opaque_window_id,
             host_hwnd.unwrap_or(0),
             host_bounds.map(|bounds| (bounds.x, bounds.y, bounds.width, bounds.height)),
         ) {
