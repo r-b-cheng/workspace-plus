@@ -277,24 +277,33 @@ export function WorkspaceShell() {
           <p role="status" className="m-auto text-sm text-muted-foreground">正在加载工作区…</p>
         ) : !selectedWorkspace ? (
           <EmptyWorkspacesState onCreate={openCreateDialog} />
-        ) : workspaceView === 'preview' ? (
-          <EmbedPreviewHost
-            active
-            pending={Boolean(pendingEmbedWorkspaceAppId) && !embeddedWorkspaceAppId}
-            onExit={() => void releaseEmbeddedWindow()}
-          />
         ) : (
           <div className="relative isolate min-h-0 min-w-0 flex-1">
-            <WhiteboardPanel
-              workspaceId={selectedWorkspace.id}
-              workspaceName={selectedWorkspace.name}
-              workspaceApps={workspaceApps}
-              pendingAppIds={pendingWorkspaceAppIds}
-              onActivateApp={activateWorkspaceApp}
-              onReopenApp={reopenWorkspaceApp}
-              onRemoveApp={handleRemoveApp}
-              onAddApp={handleAddApp}
-            />
+            <div
+              className={`absolute inset-0 ${workspaceView === 'preview' ? 'invisible pointer-events-none' : ''}`}
+              inert={workspaceView === 'preview'}
+            >
+              <WhiteboardPanel
+                workspaceId={selectedWorkspace.id}
+                workspaceName={selectedWorkspace.name}
+                previewActive={workspaceView === 'preview'}
+                workspaceApps={workspaceApps}
+                pendingAppIds={pendingWorkspaceAppIds}
+                onActivateApp={activateWorkspaceApp}
+                onReopenApp={reopenWorkspaceApp}
+                onRemoveApp={handleRemoveApp}
+                onAddApp={handleAddApp}
+              />
+            </div>
+            {workspaceView === 'preview' && (
+              <div className="absolute inset-0 flex">
+                <EmbedPreviewHost
+                  active
+                  pending={Boolean(pendingEmbedWorkspaceAppId) && !embeddedWorkspaceAppId}
+                  onExit={() => void releaseEmbeddedWindow()}
+                />
+              </div>
+            )}
           </div>
         )}
       </section>

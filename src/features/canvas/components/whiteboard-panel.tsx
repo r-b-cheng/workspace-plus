@@ -64,6 +64,7 @@ type WhiteboardPanelProps = ResourceActions & {
   workspaceId: string | null;
   workspaceName?: string;
   workspaceApps?: WorkspaceApp[];
+  previewActive?: boolean;
 };
 
 const noApps: WorkspaceApp[] = [];
@@ -72,7 +73,7 @@ export function WhiteboardPanel(props: WhiteboardPanelProps) {
   return <TaskPanel key={props.workspaceId} {...props} />;
 }
 
-function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, ...actions }: WhiteboardPanelProps) {
+function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, previewActive = false, ...actions }: WhiteboardPanelProps) {
   const apps = useMemo(() => appsForCanvas(workspaceId, workspaceApps), [workspaceId, workspaceApps]);
   const appIds = useMemo(() => [...apps.keys()], [apps]);
   const [hand, setHand] = useState(false);
@@ -91,6 +92,9 @@ function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, ...acti
   const canvasRef = useRef<WorkspaceCanvasHandle>(null);
 
   useEffect(() => installCanvasE2eHooks(), []);
+  useEffect(() => {
+    if (previewActive) useCanvasStore.getState().setSelectedElementIds([]);
+  }, [previewActive]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(''), 2000);
@@ -119,7 +123,7 @@ function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, ...acti
       data-canvas-drawing-tool={drawingTool}
     >
       <StudioToolbar
-        disabled={!canvasReady}
+        disabled={!canvasReady || previewActive}
         hand={hand}
         onHand={setHand}
         count={apps.size}
@@ -146,6 +150,7 @@ function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, ...acti
               workspaceId={workspaceId}
               appIds={appIds}
               hand={hand}
+              previewActive={previewActive}
               onAddApp={actions.onAddApp}
               onNote={() => createCard('sticky')}
             />
@@ -198,12 +203,13 @@ type WorkspaceCanvasProps = {
   workspaceId: string;
   appIds: string[];
   hand: boolean;
+  previewActive: boolean;
   onAddApp?: () => void;
   onNote: () => void;
 };
 
 const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
-  function WorkspaceCanvas({ workspaceId, appIds, hand, onAddApp, onNote }, ref) {
+  function WorkspaceCanvas({ workspaceId, appIds, hand, previewActive, onAddApp, onNote }, ref) {
   const storeWorkspaceId = useCanvasStore((state) => state.workspaceId);
   const productNodes = useCanvasStore((state) => state.nodes);
   const productEdges = useCanvasStore((state) => state.edges);
@@ -529,7 +535,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
           type: DEFAULT_CANVAS_EDGE_TYPE,
           markerEnd: canvasEdgeArrowMarker(),
         }}
-        deleteKeyCode={blockCardDelete ? null : ['Backspace', 'Delete']}
+        deleteKeyCode={blockCardDelete || previewActive ? null : ['Backspace', 'Delete']}
         zoomOnDoubleClick={false}
         minZoom={0.35}
         maxZoom={2}
