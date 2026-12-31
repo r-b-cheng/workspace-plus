@@ -1,3 +1,5 @@
+import { findClusterBreak } from '@codemirror/state';
+
 import type { CanvasFontFamily, CanvasSceneTextElement } from '@/lib/types';
 import { DEFAULT_SCENE_FONT_SIZE } from './scene';
 
@@ -28,7 +30,19 @@ export function drawingTextLayout({ text, fontSize = DEFAULT_SCENE_FONT_SIZE, fo
   return { fontSize, family, lineHeight, lines, width, height: lineHeight * lines.length, measure };
 }
 
-const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const segmenter = typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  : null;
+
+function graphemeOffsets(line: string): number[] {
+  if (segmenter) return Array.from(segmenter.segment(line), ({ index }) => index);
+  // Older WebViews can still use the same cluster boundaries as our Markdown editor.
+  const offsets = [];
+  for (let index = 0; index < line.length; index = findClusterBreak(line, index)) {
+    offsets.push(index);
+  }
+  return offsets;
+}
 
 // The textarea takes a UTF-16 offset. Search measured prefixes at grapheme
 // boundaries so a click never splits a surrogate pair or a combining sequence.
@@ -41,7 +55,7 @@ export function textCaretAt(element: CanvasSceneTextElement, [x, y]: [number, nu
   const dx = x - element.x;
   if (dx <= 0 || !line) return start;
   if (dx >= measure(line)) return start + line.length;
-  const offsets = Array.from(segmenter.segment(line), ({ index }) => index);
+  const offsets = graphemeOffsets(line);
   offsets.push(line.length);
   let left = 0;
   let right = offsets.length - 1;
