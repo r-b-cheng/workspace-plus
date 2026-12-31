@@ -126,6 +126,18 @@ describe('资源卡片布局', () => {
     expect(store().layoutResources('ws-1', ['a', 'b'], 320, 'undo')).toBe(false);
   });
 
+  it('资源列表加载期间不把暂时的空列表当成解除关联', () => {
+    store().layoutResources('ws-1', ['a', 'b'], 320, 'attach');
+    moveFirstCard();
+    store().layoutResources('ws-1', ['a', 'b'], 320, 'tidy');
+    expect(store().nodes.some((node) => Boolean(resourceBinding(node)?.beforeTidy))).toBe(true);
+    const saved = store().nodes;
+    const { rerender } = render(<WhiteboardPanel workspaceId="ws-1" resourcesReady={false} />);
+    expect(store().nodes).toEqual(saved);
+    rerender(<WhiteboardPanel workspaceId="ws-1" workspaceApps={apps.slice(0, 2)} resourcesReady />);
+    expect(store().nodes).toEqual(saved);
+  });
+
   it('未关联资源独占旧撤销记录时先消费旧记录，再重新关联也无法撤销', () => {
     store().layoutResources('ws-1', ['a', 'b'], 320, 'attach');
     moveFirstCard();
