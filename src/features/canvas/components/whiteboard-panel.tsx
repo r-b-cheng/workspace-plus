@@ -230,9 +230,12 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
   const blockCardDelete = hand || drawing || selectedElementIds.length > 0;
 
   const paneWidth = () => paneRef.current?.clientWidth || 1024;
+  const appIdsKey = appIds.join('\0');
   useLayoutEffect(() => {
     layoutResources(workspaceId, appIds, paneWidth(), 'attach');
-  }, [layoutResources, workspaceId, appIds]);
+  // Only resource membership/order changes should reconcile card positions.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutResources, workspaceId, appIdsKey]);
 
   const mappedNodes = useMemo(() => {
     const active = new Set(appIds);
