@@ -1,3 +1,6 @@
+use block2::RcBlock;
+use objc2_app_kit::NSApplicationDidBecomeActiveNotification;
+use objc2_foundation::NSNotificationCenter;
 use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, LogicalPosition, Manager, Rect, WebviewUrl, WebviewWindow,
@@ -34,6 +37,8 @@ pub fn enable_menu_search(window: WebviewWindow) -> tauri::Result<()> {
         })
         .build(app)?;
 
+    observe_activation(app.clone());
+
     // A hidden search webview must not keep the process alive after the main window closes.
     let handle = app.clone();
     window.on_window_event(move |event| {
@@ -56,8 +61,32 @@ fn hidden_main_window(app: &AppHandle) -> tauri::Result<Option<WebviewWindow>> {
     Ok(Some(main))
 }
 
-// A window explicitly ordered out of AppKit's window list needs to be shown
-// again when the user reopens the app from the Dock.
+// Command-Tab activates the app without the Dock's Reopen event. Search also
+// activates it, but only after making the popup visible.
+fn observe_activation(app: AppHandle) {
+    let on_activate = RcBlock::new(move |_| {
+        let Some(search) = app.get_webview_window(SEARCH) else {
+            return;
+        };
+        if matches!(search.is_visible(), Ok(false)) {
+            if let Err(error) = reopen(&app) {
+                tracing::warn!(%error, "could not restore Workspace Hub on activation");
+            }
+        }
+    });
+    // SAFETY: AppKit posts on the main thread. The block captures only a
+    // Send + Sync AppHandle. The center retains this single observer for
+    // the lifetime of the app, just like the menu bar icon.
+    unsafe {
+        let _ = NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(NSApplicationDidBecomeActiveNotification),
+            None,
+            None,
+            &on_activate,
+        );
+    }
+}
+
 pub fn reopen(app: &AppHandle) -> tauri::Result<()> {
     if let Some(main) = hidden_main_window(app)? {
         main.show()?;
