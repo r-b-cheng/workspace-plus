@@ -3,6 +3,7 @@
   isolation: isolate;
   overflow: hidden;
   --studio-blue: #0876f5;
+  --studio-ink: #172033;
   --studio-dots: color-mix(in srgb, var(--foreground) 15%, transparent);
   --studio-edge: color-mix(in srgb, var(--foreground) 14%, transparent);
   --studio-shadow: 0 1px 2px #14284815, 0 4px 12px #1428480a;
@@ -317,3 +318,5 @@
     border: 1px solid currentColor;
   }
 }
+
+.dark .studio-panel { --studio-ink: #e7eaf2; }
