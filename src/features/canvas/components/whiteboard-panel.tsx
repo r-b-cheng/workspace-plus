@@ -47,7 +47,7 @@ import {
 import { boundingBox, unionBoundingBoxes } from '@/features/canvas/scene-transform';
 import { MAX_ZOOM, MIN_ZOOM, useWorkspaceViewport } from '@/features/canvas/workspace-viewport';
 import { canMutateCanvas, useCanvasStore } from '@/features/canvas/store/canvas-store';
-import type { WorkspaceApp } from '@/lib/types';
+import type { CanvasNode, WorkspaceApp } from '@/lib/types';
 import { appsForCanvas, resourceAppId, resourceBinding } from '../resource-layout';
 import { ResourceCardNode, ResourceContext, type ResourceActions } from './resource-card-node';
 import { StudioCardNode } from './studio-card-node';
@@ -244,6 +244,9 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layoutResources, workspaceId, appIdsKey, resourcesReady]);
 
+  // Store edits replace only the changed node. Preserve React Flow identity
+  // for other cards so typing does not invalidate the whole board.
+  const flowByNode = useMemo(() => new WeakMap<CanvasNode, FlowNode<CanvasFlowData>>(), []);
   const mappedNodes = useMemo(() => {
     const active = new Set(appIds);
     const result: FlowNode<CanvasFlowData>[] = [];
@@ -251,6 +254,11 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
       if (node.workspaceId !== workspaceId) continue;
       const appId = resourceAppId(node);
       if (appId && !active.delete(appId)) continue;
+      const cached = flowByNode.get(node);
+      if (cached) {
+        result.push(cached);
+        continue;
+      }
       const flow = fromPersistedCanvasNode(node);
       if (appId) {
         flow.type = 'resource';
@@ -261,10 +269,11 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
         flow.data.imageUrl = assetUrls[node.assetId];
         flow.data.imageMissing = Boolean(missingAssets[node.assetId]);
       }
+      if (!node.assetId) flowByNode.set(node, flow);
       result.push(flow);
     }
     return result;
-  }, [appIds, assetUrls, missingAssets, productNodes, workspaceId]);
+  }, [appIds, assetUrls, flowByNode, missingAssets, productNodes, workspaceId]);
   const mappedEdges = useMemo(
     () => (storeWorkspaceId === workspaceId ? productEdges.map(fromPersistedCanvasEdge) : []),
     [productEdges, storeWorkspaceId, workspaceId],
@@ -549,7 +558,6 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
         zoomOnDoubleClick={false}
         minZoom={MIN_ZOOM}
         maxZoom={MAX_ZOOM}
-        onlyRenderVisibleElements={nodes.length >= 100}
         fitView={false}
         proOptions={{ hideAttribution: false }}
       >
