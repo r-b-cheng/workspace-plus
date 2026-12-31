@@ -34,7 +34,7 @@ export type WorkspaceAppStoreData = {
   embeddedWorkspaceAppId: string | null;
   pendingEmbedWorkspaceAppId: string | null;
   appError: CommandError | null;
-  closedWindowWithAlternative: boolean;
+  alternateWindowError: CommandError | null;
 };
 
 export type WorkspaceAppStore = WorkspaceAppStoreData & {
@@ -123,7 +123,7 @@ export const initialWorkspaceAppStoreData: WorkspaceAppStoreData = {
   embeddedWorkspaceAppId: null,
   pendingEmbedWorkspaceAppId: null,
   appError: null,
-  closedWindowWithAlternative: false,
+  alternateWindowError: null,
 };
 
 let workspaceAppsRequestSeq = 0;
@@ -595,7 +595,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
     set({
       pendingWorkspaceAppIds: uniqueIds(get().pendingWorkspaceAppIds, workspaceAppId),
       appError: null,
-      closedWindowWithAlternative: false,
+      alternateWindowError: null,
     });
 
     try {
@@ -646,7 +646,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
             ...get().windowsByWorkspaceAppId,
             [workspaceAppId]: windows,
           },
-          closedWindowWithAlternative: hasRunning && appError.code === ERROR_CODES.WINDOW_CLOSED,
+          alternateWindowError: hasRunning && appError.code === ERROR_CODES.WINDOW_CLOSED ? appError : null,
           workspaceApps,
           workspaceAppsByWorkspaceId: workspaceId
             ? { ...get().workspaceAppsByWorkspaceId, [workspaceId]: workspaceApps }
