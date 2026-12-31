@@ -41,6 +41,7 @@ export const SAVE_DEBOUNCE_MS = 600;
 
 export type CanvasStoreData = {
   workspaceId: string | null;
+  hydratedWorkspaceId: string | null;
   nodes: CanvasNode[];
   edges: CanvasEdge[];
   scene: CanvasScene;
@@ -84,6 +85,7 @@ export type CanvasStore = CanvasStoreData & {
 
 export const initialCanvasStoreData: CanvasStoreData = {
   workspaceId: null,
+  hydratedWorkspaceId: null,
   nodes: [],
   edges: [],
   scene: emptyCanvasScene(),
@@ -104,7 +106,7 @@ function canvasHasContent(nodes: CanvasNode[], edges: CanvasEdge[], scene: Canva
 
 let canvasRequestSeq = 0;
 let dirtyRevision = 0;
-let savingRevision = 0;
+let pendingSave: { revision: number; done: Promise<void> } | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let hydrateSeq = 0;
 
@@ -134,8 +136,21 @@ function markDirty(set: (partial: Partial<CanvasStoreData>) => void) {
   set({ dirty: true });
 }
 
-function canMutateCanvas(state: CanvasStoreData): state is CanvasStoreData & { workspaceId: string } {
-  return Boolean(state.workspaceId) && !state.canvasLoading;
+// The outgoing canvas can still be flushed while a workspace switch blocks edits.
+function hasHydratedCanvas(state: CanvasStoreData): state is CanvasStoreData & { workspaceId: string } {
+  return Boolean(state.workspaceId) && state.workspaceId === state.hydratedWorkspaceId;
+}
+
+export function canMutateCanvas(state: CanvasStoreData): state is CanvasStoreData & { workspaceId: string } {
+  return hasHydratedCanvas(state) && !state.canvasLoading;
+}
+
+function mergeDraft<T extends { id: string }>(persisted: T[], draft: T[]): T[] {
+  const items = new Map(persisted.map((item) => [item.id, item]));
+  for (const item of draft) {
+    items.set(item.id, item);
+  }
+  return [...items.values()];
 }
 
 export const useCanvasStore = create<CanvasStore>((set, get) => ({
@@ -143,16 +158,20 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
 
   async loadCanvas(workspaceId) {
     const previous = get();
-    if (previous.workspaceId === workspaceId && (previous.dirty || previous.canvasLoading)) {
+    const sameWorkspace = previous.workspaceId === workspaceId;
+    if (sameWorkspace && (previous.canvasLoading || (previous.dirty && hasHydratedCanvas(previous)))) {
       return;
     }
 
-    set({ canvasLoading: true, canvasError: null });
-
-    if (previous.workspaceId && previous.workspaceId !== workspaceId && previous.dirty) {
+    if (!sameWorkspace && previous.dirty) {
+      if (!hasHydratedCanvas(previous)) {
+        return;
+      }
+      const outgoingSeq = canvasRequestSeq;
+      set({ canvasLoading: true, canvasError: null });
       await get().flushSave();
       const afterFlush = get();
-      if (afterFlush.workspaceId !== previous.workspaceId) {
+      if (outgoingSeq !== canvasRequestSeq || afterFlush.workspaceId !== previous.workspaceId) {
         return;
       }
       if (afterFlush.saveStatus === 'save-failed' || afterFlush.dirty) {
@@ -162,45 +181,45 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     }
 
     const seq = ++canvasRequestSeq;
+    hydrateSeq += 1;
     clearSaveTimer();
-    set({
-      workspaceId,
-      nodes: [],
-      edges: [],
-      scene: emptyCanvasScene(),
-      drawingTool: 'select',
-      selectedElementIds: [],
-      assetUrls: {},
-      missingAssets: {},
-      canvasLoading: true,
-      canvasError: null,
-      dirty: false,
-      saveStatus: 'idle',
-    });
+    if (sameWorkspace && previous.dirty) {
+      set({ canvasLoading: true, canvasError: null });
+    } else {
+      set({ ...initialCanvasStoreData, workspaceId, canvasLoading: true });
+    }
 
     try {
       const canvas = await canvasApi.getCanvas({ workspaceId });
       if (seq !== canvasRequestSeq || get().workspaceId !== workspaceId) {
         return;
       }
-      if (get().dirty) {
-        set({ canvasLoading: false });
-        get().scheduleSave();
-        return;
+      if (canvas.workspaceId !== workspaceId) {
+        throw new Error('白板与当前工作区不匹配，请重试。');
       }
+      const draft = get();
       const scene = normalizeCanvasScene(canvas.scene);
+      // A save replaces the whole board. Include persisted content even if a
+      // local draft arrived before the read completed.
+      const nodes = draft.dirty ? mergeDraft(canvas.nodes, draft.nodes) : canvas.nodes;
+      const edges = draft.dirty ? mergeDraft(canvas.edges, draft.edges) : canvas.edges;
+      if (draft.dirty) {
+        scene.elements = mergeDraft(scene.elements, draft.scene.elements);
+      }
       set({
-        workspaceId: canvas.workspaceId,
-        nodes: canvas.nodes,
-        edges: canvas.edges,
+        hydratedWorkspaceId: workspaceId,
+        nodes,
+        edges,
         scene,
         selectedElementIds: [],
         canvasLoading: false,
         lastSavedAt: canvas.updatedAt ?? null,
-        saveStatus: canvasHasContent(canvas.nodes, canvas.edges, scene) ? 'saved' : 'idle',
-        dirty: false,
+        saveStatus: !draft.dirty && canvasHasContent(nodes, edges, scene) ? 'saved' : 'idle',
       });
-      void hydrateAssetUrls(canvas.workspaceId, canvas.nodes, set, get);
+      if (draft.dirty) {
+        get().scheduleSave();
+      }
+      void hydrateAssetUrls(workspaceId, nodes, set, get);
     } catch (error) {
       if (seq !== canvasRequestSeq || get().workspaceId !== workspaceId) {
         return;
@@ -216,6 +235,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     canvasRequestSeq += 1;
     hydrateSeq += 1;
     clearSaveTimer();
+    pendingSave = null;
     dirtyRevision += 1;
     set({ ...initialCanvasStoreData });
   },
@@ -358,6 +378,9 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
   },
 
   setDrawingTool(tool) {
+    if (!canMutateCanvas(get())) {
+      return;
+    }
     set({
       drawingTool: tool,
       selectedElementIds: tool === 'select' ? get().selectedElementIds : [],
@@ -405,6 +428,9 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
   },
 
   setSelectedElementIds(elementIds) {
+    if (!canMutateCanvas(get())) {
+      return;
+    }
     set({ selectedElementIds: [...new Set(elementIds)] });
   },
 
@@ -444,6 +470,8 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       return null;
     }
     const workspaceId = state.workspaceId;
+    const seq = canvasRequestSeq;
+    const stillActive = () => seq === canvasRequestSeq && canMutateCanvas(get());
     if (!isImageFile(file)) {
       set({ canvasError: { code: 'Validation', message: '只支持图片文件。' } });
       return null;
@@ -451,6 +479,9 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     try {
       assertImageSize(file);
       const contentBase64 = await blobToBase64(file);
+      if (!stillActive()) {
+        return null;
+      }
       const mimeType = file.type || 'image/png';
       const asset = await canvasApi.saveCanvasAsset({
         fileName: file.name || 'pasted-image.png',
@@ -459,7 +490,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
         source,
         workspaceId,
       });
-      if (get().workspaceId !== workspaceId) {
+      if (!stillActive()) {
         return null;
       }
       const now = new Date().toISOString();
@@ -486,7 +517,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       get().scheduleSave();
       return node;
     } catch (error) {
-      if (get().workspaceId !== workspaceId) {
+      if (!stillActive()) {
         return null;
       }
       set({ canvasError: toCommandError(error) });
@@ -495,7 +526,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
   },
 
   scheduleSave() {
-    if (!get().workspaceId || !get().dirty) {
+    if (!canMutateCanvas(get()) || !get().dirty) {
       return;
     }
     clearSaveTimer();
@@ -506,70 +537,87 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
   },
 
   async flushSave() {
-    const workspaceId = get().workspaceId;
-    if (!workspaceId || !get().dirty) {
+    const state = get();
+    if (!hasHydratedCanvas(state) || !state.dirty) {
       return;
     }
     clearSaveTimer();
+    const seq = canvasRequestSeq;
+    // A switch can race a debounced save. Wait for that write before
+    // flushing newer edits so an older snapshot cannot land last.
+    if (pendingSave) {
+      const { revision, done } = pendingSave;
+      await done;
+      if (seq === canvasRequestSeq && dirtyRevision !== revision) {
+        await get().flushSave();
+      }
+      return;
+    }
+    const { workspaceId } = state;
     const revision = dirtyRevision;
-    savingRevision = revision;
-    const nodes = get().nodes.filter((node) => node.workspaceId === workspaceId).map(toCanvasNodeInput);
-    const edges = get().edges.filter((edge) => edge.workspaceId === workspaceId).map(toCanvasEdgeInput);
-    const scene = normalizeCanvasScene(get().scene);
+    const nodes = state.nodes.filter((node) => node.workspaceId === workspaceId).map(toCanvasNodeInput);
+    const edges = state.edges.filter((edge) => edge.workspaceId === workspaceId).map(toCanvasEdgeInput);
+    const scene = normalizeCanvasScene(state.scene);
     set({ saveStatus: 'saving', canvasError: null });
 
+    const done = saveSnapshot();
+    pendingSave = { revision, done };
     try {
-      const canvas = await canvasApi.saveCanvas({ workspaceId, nodes, edges, scene });
-      if (get().workspaceId !== workspaceId) {
-        return;
+      await done;
+    } finally {
+      if (pendingSave?.done === done) {
+        pendingSave = null;
       }
-      if (dirtyRevision !== revision) {
+    }
+
+    async function saveSnapshot() {
+      try {
+        const canvas = await canvasApi.saveCanvas({ workspaceId, nodes, edges, scene });
+        if (seq !== canvasRequestSeq || get().workspaceId !== workspaceId) {
+          return;
+        }
+        if (canvas.workspaceId !== workspaceId) {
+          throw new Error('白板与当前工作区不匹配，请重试。');
+        }
+        if (dirtyRevision !== revision) {
+          set({
+            lastSavedAt: canvas.updatedAt ?? new Date().toISOString(),
+            saveStatus: 'saving',
+            dirty: true,
+          });
+          get().scheduleSave();
+          return;
+        }
         set({
           lastSavedAt: canvas.updatedAt ?? new Date().toISOString(),
-          saveStatus: 'saving',
+          saveStatus: 'saved',
+          dirty: false,
+          nodes: canvas.nodes,
+          edges: canvas.edges,
+          scene: normalizeCanvasScene(canvas.scene ?? scene),
+        });
+      } catch (error) {
+        if (seq !== canvasRequestSeq || get().workspaceId !== workspaceId) {
+          return;
+        }
+        set({
+          saveStatus: 'save-failed',
+          canvasError: toCommandError(error),
           dirty: true,
         });
-        get().scheduleSave();
-        return;
       }
-      set({
-        lastSavedAt: canvas.updatedAt ?? new Date().toISOString(),
-        saveStatus: 'saved',
-        dirty: false,
-        nodes: canvas.nodes,
-        edges: canvas.edges,
-        scene: normalizeCanvasScene(canvas.scene ?? scene),
-      });
-    } catch (error) {
-      if (get().workspaceId !== workspaceId) {
-        return;
-      }
-      set({
-        saveStatus: 'save-failed',
-        canvasError: toCommandError(error),
-        dirty: true,
-      });
     }
   },
 
   async retrySave() {
-    if (!get().workspaceId) {
+    if (!canMutateCanvas(get())) {
       return;
-    }
-    if (!get().dirty) {
-      dirtyRevision += 1;
-      set({ dirty: true });
     }
     await get().flushSave();
   },
 
   reset() {
-    canvasRequestSeq += 1;
-    hydrateSeq += 1;
-    clearSaveTimer();
-    dirtyRevision += 1;
-    savingRevision = dirtyRevision;
-    set({ ...initialCanvasStoreData });
+    get().clearCanvas();
   },
 }));
 

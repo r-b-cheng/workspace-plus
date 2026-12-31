@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { canvasApi } from '@/features/api/canvas-api';
 import { AppApiError } from '@/features/api/tauri-client';
-import { useCanvasStore } from '@/features/canvas/store/canvas-store';
+import { SAVE_DEBOUNCE_MS, useCanvasStore } from '@/features/canvas/store/canvas-store';
 import type { Canvas } from '@/lib/types';
 import { mockCanvas, mockCanvasEdge, mockCanvasNode } from '@/test/fixtures';
 
@@ -23,6 +23,7 @@ describe('canvas store 工作区隔离与保存重试', () => {
     useCanvasStore.getState().reset();
     vi.mocked(canvasApi.getCanvas).mockReset();
     vi.mocked(canvasApi.saveCanvas).mockReset();
+    vi.mocked(canvasApi.saveCanvasAsset).mockReset();
     vi.mocked(canvasApi.readCanvasAsset).mockReset();
     vi.mocked(canvasApi.readCanvasAsset).mockRejectedValue(new AppApiError('NotFound', 'asset not found'));
   });
@@ -100,10 +101,148 @@ describe('canvas store 工作区隔离与保存重试', () => {
     );
     await loadPromise;
 
-    expect(useCanvasStore.getState().nodes.map((node) => node.id)).toEqual(['local-new']);
-    expect(useCanvasStore.getState().nodes[0]?.contentMarkdown).toBe('本地新建');
+    expect(useCanvasStore.getState().nodes.map((node) => node.id)).toEqual(['server-old', 'local-new']);
+    expect(useCanvasStore.getState().nodes[1]?.contentMarkdown).toBe('本地新建');
     expect(useCanvasStore.getState().dirty).toBe(true);
     expect(useCanvasStore.getState().canvasLoading).toBe(false);
+  });
+
+  it('读取失败后禁止编辑、自动保存和手动重试保存，重新加载后保留原有卡片、连线和绘图', async () => {
+    const persisted = mockCanvas({
+      nodes: [mockCanvasNode(), mockCanvasNode({ id: 'n-2' })],
+      edges: [mockCanvasEdge()],
+      scene: { version: 1, elements: [{ id: 'line', type: 'line', x1: 1, y1: 2, x2: 3, y2: 4 }] },
+    });
+    vi.mocked(canvasApi.getCanvas)
+      .mockRejectedValueOnce(new Error('读取失败'))
+      .mockResolvedValueOnce(persisted);
+    vi.mocked(canvasApi.saveCanvas).mockResolvedValueOnce(persisted);
+    const store = useCanvasStore.getState();
+    await store.loadCanvas('ws-1');
+
+    expect(store.createMarkdownCard()).toBeNull();
+    store.applyFlowSnapshot([]);
+    store.applyFlowEdges([]);
+    store.setDrawingTool('pen');
+    store.upsertSceneElements(persisted.scene.elements);
+    const image = new File(['image'], 'shot.png', { type: 'image/png' });
+    expect(await store.addImageFromFile(image, 'clipboard')).toBeNull();
+    expect(canvasApi.saveCanvasAsset).not.toHaveBeenCalled();
+    await store.retrySave();
+    expect(useCanvasStore.getState()).toMatchObject({
+      canvasError: { message: '读取失败' },
+      dirty: false,
+      drawingTool: 'select',
+      nodes: [],
+      scene: { elements: [] },
+    });
+    expect(canvasApi.saveCanvas).not.toHaveBeenCalled();
+
+    await store.loadCanvas('ws-1');
+    expect(useCanvasStore.getState().canvasError).toBeNull();
+    store.updateNodeFields('n-1', { contentMarkdown: '修改' });
+    await store.flushSave();
+    expect(canvasApi.saveCanvas).toHaveBeenCalledTimes(1);
+    expect(canvasApi.saveCanvas).toHaveBeenCalledWith({
+      workspaceId: 'ws-1',
+      nodes: [expect.objectContaining({ id: 'n-1', contentMarkdown: '修改' }), expect.objectContaining({ id: 'n-2' })],
+      edges: [expect.objectContaining({ id: 'e-1' })],
+      scene: persisted.scene,
+    });
+  });
+
+  it('读取中出现本地草稿时，读取失败和切换都不能覆盖草稿或写入未加载的画布', async () => {
+    const persisted = mockCanvas({ nodes: [mockCanvasNode()] });
+    const draft = mockCanvasNode({ id: 'draft', contentMarkdown: '草稿' });
+    vi.mocked(canvasApi.getCanvas)
+      .mockRejectedValueOnce(new Error('读取失败'))
+      .mockResolvedValueOnce(persisted);
+    vi.mocked(canvasApi.saveCanvas).mockResolvedValueOnce(mockCanvas({ nodes: [...persisted.nodes, draft] }));
+    const store = useCanvasStore.getState();
+    const loading = store.loadCanvas('ws-1');
+    useCanvasStore.setState({ nodes: [draft], dirty: true });
+    await loading;
+
+    vi.useFakeTimers();
+    try {
+      store.scheduleSave();
+      await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS);
+      await store.flushSave();
+      await store.retrySave();
+      await store.loadCanvas('ws-2');
+      expect(useCanvasStore.getState()).toMatchObject({ workspaceId: 'ws-1', nodes: [draft], dirty: true });
+      expect(canvasApi.saveCanvas).not.toHaveBeenCalled();
+      expect(canvasApi.getCanvas).toHaveBeenCalledTimes(1);
+
+      await store.loadCanvas('ws-1');
+      await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS);
+      expect(canvasApi.saveCanvas).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(canvasApi.saveCanvas).mock.calls[0][0].nodes.map((node) => node.id)).toEqual(['n-1', 'draft']);
+      expect(useCanvasStore.getState().dirty).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('切换工作区时等待已有保存，最新草稿保存失败则留在原工作区供重试', async () => {
+    const original = mockCanvas({ nodes: [mockCanvasNode()] });
+    const saved = mockCanvas({ nodes: [mockCanvasNode({ contentMarkdown: '最新草稿' })] });
+    vi.mocked(canvasApi.getCanvas)
+      .mockResolvedValueOnce(original)
+      .mockRejectedValueOnce(new Error('工作区 2 读取失败'))
+      .mockResolvedValueOnce(saved);
+    let finishSave!: (canvas: Canvas) => void;
+    vi.mocked(canvasApi.saveCanvas)
+      .mockReturnValueOnce(new Promise<Canvas>((resolve) => {
+        finishSave = resolve;
+      }))
+      .mockRejectedValueOnce(new Error('保存失败'))
+      .mockResolvedValueOnce(saved);
+    const store = useCanvasStore.getState();
+    await store.loadCanvas('ws-1');
+    store.updateNodeFields('n-1', { contentMarkdown: '第一次编辑' });
+    const firstSave = store.flushSave();
+    store.updateNodeFields('n-1', { contentMarkdown: '最新草稿' });
+    const switching = store.loadCanvas('ws-2');
+    expect(canvasApi.saveCanvas).toHaveBeenCalledTimes(1);
+    finishSave(original);
+    await Promise.all([firstSave, switching]);
+    expect(canvasApi.getCanvas).toHaveBeenCalledTimes(1);
+    expect(useCanvasStore.getState()).toMatchObject({
+      workspaceId: 'ws-1',
+      canvasLoading: false,
+      dirty: true,
+      saveStatus: 'save-failed',
+      nodes: [{ contentMarkdown: '最新草稿' }],
+    });
+
+    await store.loadCanvas('ws-1');
+    expect(canvasApi.getCanvas).toHaveBeenCalledTimes(1);
+    await store.retrySave();
+    expect(canvasApi.saveCanvas).toHaveBeenLastCalledWith(expect.objectContaining({
+      workspaceId: 'ws-1',
+      nodes: [expect.objectContaining({ contentMarkdown: '最新草稿' })],
+    }));
+    await store.loadCanvas('ws-2');
+    expect(store.createMarkdownCard()).toBeNull();
+    await store.retrySave();
+    expect(canvasApi.saveCanvas).toHaveBeenCalledTimes(3);
+    await store.loadCanvas('ws-1');
+    expect(useCanvasStore.getState().nodes).toEqual(saved.nodes);
+  });
+
+  it('重新读取时返回错误工作区，旧的加载状态不能继续授权保存', async () => {
+    vi.mocked(canvasApi.getCanvas)
+      .mockResolvedValueOnce(mockCanvas())
+      .mockResolvedValueOnce(mockCanvas({ workspaceId: 'ws-2' }));
+    const store = useCanvasStore.getState();
+    await store.loadCanvas('ws-1');
+    await store.loadCanvas('ws-1');
+    expect(useCanvasStore.getState().workspaceId).toBe('ws-1');
+    expect(useCanvasStore.getState().canvasError).toBeTruthy();
+    expect(store.createMarkdownCard()).toBeNull();
+    await store.retrySave();
+    expect(canvasApi.saveCanvas).not.toHaveBeenCalled();
   });
 
   it('保存失败后可重试', async () => {
