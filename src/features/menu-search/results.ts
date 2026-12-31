@@ -36,7 +36,7 @@ export function searchResults({ workspaces, apps }: SearchData, query: string): 
   const term = query.trim().toLowerCase();
   const results: SearchResult[] = workspaces
     .filter(({ name }) => name.toLowerCase().includes(term))
-    .map((workspace) => ({ workspace, title: workspace.name, actionLabel: '打开白板' }));
+    .map((workspace) => ({ workspace, title: workspace.name, actionLabel: '打开工作区' }));
 
   const byWorkspace = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
   const byApp = new Map(apps.map((app) => [app.id, app]));

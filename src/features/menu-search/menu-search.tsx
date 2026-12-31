@@ -170,7 +170,7 @@ export function MenuSearch() {
       <footer className="flex items-center justify-between border-t bg-secondary px-4 py-2.5 text-xs">
         <span className="text-muted-foreground">{busy ? '正在打开…' : '↑ ↓ 选择　↵ 打开'}</span>
         <button disabled={busy} onClick={() => void open()} className="flex items-center gap-1 text-primary hover:underline">
-          打开主窗口和白板 <ArrowUpRight className="size-3.5" aria-hidden />
+          打开主窗口 <ArrowUpRight className="size-3.5" aria-hidden />
         </button>
       </footer>
     </main>

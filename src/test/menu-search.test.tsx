@@ -77,7 +77,7 @@ describe('macOS menu search', () => {
   it('dismisses search without requesting the main window on first open or reopen', async () => {
     const user = userEvent.setup();
     render(<MenuSearch />);
-    await screen.findByRole('option', { name: /Design.*打开白板/ });
+    await screen.findByRole('option', { name: /Design.*打开工作区/ });
     await user.keyboard('Design{Escape}');
     expect(hide).toHaveBeenCalledOnce();
 
@@ -94,7 +94,7 @@ describe('macOS menu search', () => {
     render(<MenuSearch />);
     const input = screen.getByRole('combobox');
     expect(input).toHaveFocus();
-    await screen.findByRole('option', { name: /Design.*打开白板/ });
+    await screen.findByRole('option', { name: /Design.*打开工作区/ });
     await user.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}');
     expect(screen.getByRole('option', { selected: true })).toHaveTextContent(design.name);
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
@@ -182,7 +182,7 @@ describe('macOS menu search', () => {
     await user.keyboard('none{Enter}');
     expect(screen.getByText('没有匹配的工作区或软件')).toBeVisible();
     expect(invoke).not.toHaveBeenCalled();
-    await user.click(screen.getByText('打开主窗口和白板'));
+    await user.click(screen.getByText('打开主窗口'));
     expect(invoke).toHaveBeenCalledWith('show_main_workspace', { workspaceId: null });
   });
 });
