@@ -1229,11 +1229,17 @@ pub fn canvas_node_soft_delete_for_workspace(
 
 pub fn canvas_edge_list(conn: &Connection, workspace_id: &str) -> Result<Vec<CanvasEdge>, AppError> {
     let mut stmt = conn.prepare(
-        "SELECT id, workspace_id, source_node_id, target_node_id, label, edge_type,
-                metadata_json, created_at, updated_at
-         FROM canvas_edges
-         WHERE workspace_id = ?1 AND deleted_at IS NULL
-         ORDER BY created_at ASC",
+        "SELECT edge.id, edge.workspace_id, edge.source_node_id, edge.target_node_id,
+                edge.label, edge.edge_type, edge.metadata_json, edge.created_at, edge.updated_at
+         FROM canvas_edges AS edge
+         WHERE edge.workspace_id = ?1 AND edge.deleted_at IS NULL
+           AND EXISTS (SELECT 1 FROM canvas_nodes AS source
+                       WHERE source.id = edge.source_node_id AND source.workspace_id = edge.workspace_id
+                         AND source.deleted_at IS NULL)
+           AND EXISTS (SELECT 1 FROM canvas_nodes AS target
+                       WHERE target.id = edge.target_node_id AND target.workspace_id = edge.workspace_id
+                         AND target.deleted_at IS NULL)
+         ORDER BY edge.created_at ASC",
     )?;
     let rows = stmt.query_map([workspace_id], |row| {
         Ok(CanvasEdge {

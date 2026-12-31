@@ -63,3 +63,28 @@ fn edge_endpoints_must_exist_in_the_saved_canvas() {
     assert!(service.save_canvas(&b.id, vec![node("b1")], vec![edge("valid", "b1", "b2")], None).is_err());
     assert_eq!(service.get_canvas(&b.id).unwrap().nodes.len(), 2);
 }
+
+#[test]
+fn legacy_edges_with_foreign_or_missing_endpoints_do_not_block_saving() {
+    let temp = tempfile::tempdir().unwrap();
+    let service = AppService::open(temp.path(), Arc::new(MockPlatformAdapter::new())).unwrap();
+    let a = service.create_workspace("a", None, None, None).unwrap();
+    let b = service.create_workspace("b", None, None, None).unwrap();
+    service.save_canvas(&a.id, vec![node("a1"), node("a2")], vec![edge("valid", "a1", "a2")], None).unwrap();
+    service.upsert_canvas_node(&b.id, node("b1")).unwrap();
+    service.upsert_canvas_node(&a.id, node("deleted")).unwrap();
+    let conn = rusqlite::Connection::open(&service.paths().db_path).unwrap();
+    conn.execute("INSERT INTO canvas_edges (id, workspace_id, source_node_id, target_node_id, edge_type, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'default', 'now', 'now')",
+        rusqlite::params!["foreign", &a.id, "a1", "b1"]).unwrap();
+    conn.execute("INSERT INTO canvas_edges (id, workspace_id, source_node_id, target_node_id, edge_type, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'default', 'now', 'now')",
+        rusqlite::params!["missing", &a.id, "a1", "deleted"]).unwrap();
+    conn.execute("UPDATE canvas_nodes SET deleted_at = 'now' WHERE id = 'deleted'", []).unwrap();
+    drop(conn);
+
+    let loaded = service.get_canvas(&a.id).unwrap();
+    assert_eq!(loaded.edges.len(), 1);
+    assert_eq!(loaded.edges[0].id, "valid");
+    let saved = service.save_canvas(&a.id, vec![node("a1"), node("a2")],
+        vec![edge("valid", "a1", "a2")], None).unwrap();
+    assert_eq!(saved.edges.len(), 1);
+}
