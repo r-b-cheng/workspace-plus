@@ -148,9 +148,18 @@ export type CanvasScenePathElement = {
   strokeWidth?: number;
 };
 
+/** Anchor relative to a rectangle or ellipse's bounds, in [0, 1]. */
+export type CanvasArrowBinding = {
+  elementId: string;
+  x: number;
+  y: number;
+};
+
 export type CanvasSceneArrowElement = {
   id: string;
   type: 'arrow';
+  startBinding?: CanvasArrowBinding;
+  endBinding?: CanvasArrowBinding;
   x1: number;
   y1: number;
   x2: number;

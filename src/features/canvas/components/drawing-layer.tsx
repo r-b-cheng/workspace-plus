@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import { snapArrowPoint } from '@/features/canvas/arrow-bindings';
 import { isTypingTarget } from '@/features/canvas/clipboard-images';
 import { cryptoRandomId } from '@/features/canvas/persist';
 import {
@@ -30,7 +31,7 @@ import {
   handlesFor,
   lockAxis,
   MIN_SHAPE_SIZE,
-  moveElement,
+  moveSelection,
   moveLineEndpoint,
   MOVE_DRAG_THRESHOLD_PX,
   NUDGE_STEP,
@@ -39,7 +40,7 @@ import {
   type TransformHandle,
 } from '@/features/canvas/scene-transform';
 import { useCanvasStore } from '@/features/canvas/store/canvas-store';
-import type { CanvasSceneElement, CanvasSceneTextElement } from '@/lib/types';
+import type { CanvasArrowBinding, CanvasSceneElement, CanvasSceneTextElement } from '@/lib/types';
 
 const PATH_POINT_GAP = 2;
 const CANVAS_MIN_ZOOM = 0.35;
@@ -57,7 +58,15 @@ function clampCanvasZoom(zoom: number): number {
 }
 
 type PathDraft = { type: 'path'; points: [number, number][] };
-type SegmentDraft = { type: 'arrow' | 'line'; x1: number; y1: number; x2: number; y2: number };
+type SegmentDraft = {
+  type: 'arrow' | 'line';
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  startBinding?: CanvasArrowBinding;
+  endBinding?: CanvasArrowBinding;
+};
 type BoxDraft = { type: 'rect' | 'ellipse'; x1: number; y1: number; x2: number; y2: number };
 type Draft = PathDraft | SegmentDraft | BoxDraft;
 type TextDraft = {
@@ -77,6 +86,7 @@ type TransformSession = {
   originFlow: [number, number];
   originClient: [number, number];
   snapshot: CanvasSceneElement;
+  group?: CanvasSceneElement[];
   moved: boolean;
 };
 
@@ -224,13 +234,18 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
           session.moved = true;
           setTransformKind('move');
         }
-        upsertSceneElements([moveElement(session.snapshot, x - session.originFlow[0], y - session.originFlow[1])]);
+        const [originX, originY] = session.originFlow;
+        upsertSceneElements(moveSelection(session.group ?? [session.snapshot], x - originX, y - originY));
         return;
       }
       if (session.kind === 'endpoint' && (session.handle === 'start' || session.handle === 'end')) {
-        upsertSceneElements([
-          moveLineEndpoint(session.snapshot, session.handle, { x, y }, { lockAxis: event.shiftKey }),
-        ]);
+        const moved = moveLineEndpoint(session.snapshot, session.handle, { x, y }, { lockAxis: event.shiftKey });
+        if (moved.type === 'arrow') {
+          const point = handlePosition(moved, session.handle);
+          const snap = snapArrowPoint(useCanvasStore.getState().scene.elements, point, viewport.zoom);
+          moved[session.handle === 'start' ? 'startBinding' : 'endBinding'] = snap.binding;
+        }
+        upsertSceneElements([moved]);
         return;
       }
       if (session.kind === 'resize' && session.handle && session.handle !== 'start' && session.handle !== 'end') {
@@ -258,6 +273,9 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
       if (svg?.hasPointerCapture(event.pointerId)) {
         svg.releasePointerCapture(event.pointerId);
       }
+      if (event.type === 'pointerup' && session.group && !session.moved) {
+        onSelectElements([session.elementId]);
+      }
       clearTransform();
     };
     window.addEventListener('pointermove', onMove);
@@ -268,7 +286,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [applyTransform, clearTransform, transformActive]);
+  }, [applyTransform, clearTransform, onSelectElements, transformActive]);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -321,12 +339,8 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
         event.preventDefault();
         const step = event.shiftKey ? NUDGE_STEP_SHIFT : NUDGE_STEP;
         const selected = new Set(state.selectedElementIds);
-        const next = state.scene.elements
-          .filter((element) => selected.has(element.id))
-          .map((element) => moveElement(element, nudge.x * step, nudge.y * step));
-        if (next.length > 0) {
-          upsertSceneElements(next);
-        }
+        const group = state.scene.elements.filter((element) => selected.has(element.id));
+        upsertSceneElements(moveSelection(group, nudge.x * step, nudge.y * step));
         return;
       }
       if (event.key !== 'Delete' && event.key !== 'Backspace') {
@@ -390,7 +404,12 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
       setDraft({ type: 'path', points: [[x, y]] });
       return;
     }
-    if (drawingTool === 'arrow' || drawingTool === 'line') {
+    if (drawingTool === 'arrow') {
+      const start = snapArrowPoint(scene.elements, { x, y }, viewport.zoom);
+      setDraft({ type: 'arrow', x1: start.x, y1: start.y, x2: start.x, y2: start.y, startBinding: start.binding });
+      return;
+    }
+    if (drawingTool === 'line') {
       setDraft({ type: drawingTool, x1: x, y1: y, x2: x, y2: y });
       return;
     }
@@ -399,11 +418,14 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     }
   };
 
+  function extendArrow(arrow: SegmentDraft, [x, y]: [number, number]): SegmentDraft {
+    const end = snapArrowPoint(scene.elements, { x, y }, viewport.zoom);
+    return { ...arrow, x2: end.x, y2: end.y, endBinding: end.binding };
+  }
+
   const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (transformRef.current) {
-      applyTransform(event.nativeEvent);
-      return;
-    }
+    // The window listener also handles moves outside the SVG.
+    if (transformRef.current) return;
     if (panRef.current) {
       const current = getViewport();
       const dx = event.clientX - panRef.current.lastX;
@@ -424,6 +446,10 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
       setDraft({ type: 'path', points: [...draft.points, [x, y]] });
       return;
     }
+    if (draft.type === 'arrow') {
+      setDraft(extendArrow(draft, [x, y]));
+      return;
+    }
     if (draft.type === 'line' && event.shiftKey) {
       const locked = lockAxis(draft.x1, draft.y1, x, y);
       setDraft({ ...draft, ...locked });
@@ -433,18 +459,16 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
   };
 
   const onPointerUp = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (transformRef.current && transformRef.current.pointerId === event.pointerId) {
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      }
-      clearTransform();
-      return;
-    }
+    if (transformRef.current) return;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     if (panRef.current) {
       panRef.current = null;
+      return;
+    }
+    if (event.type === 'pointercancel') {
+      setDraft(null);
       return;
     }
     if (drawingTool === 'text' && event.button === 0) {
@@ -457,10 +481,12 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     if (!draft) {
       return;
     }
-    const nextDraft =
-      draft.type === 'line' && event.shiftKey
-        ? { ...draft, ...lockAxis(draft.x1, draft.y1, draft.x2, draft.y2) }
-        : draft;
+    let nextDraft = draft;
+    if (draft.type === 'arrow') {
+      nextDraft = extendArrow(draft, flowPoint(event));
+    } else if (draft.type === 'line' && event.shiftKey) {
+      nextDraft = { ...draft, ...lockAxis(draft.x1, draft.y1, draft.x2, draft.y2) };
+    }
     const created = elementFromDraft(nextDraft);
     setDraft(null);
     if (created) {
@@ -479,11 +505,23 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
     if (!element) {
       return;
     }
-    onSelectElements([id]);
+    if (event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      onSelectElements(selectedElementIds.includes(id)
+        ? selectedElementIds.filter((selected) => selected !== id)
+        : [...selectedElementIds, id]);
+      return;
+    }
+    const group = selected.size > 1 && selected.has(id)
+      ? scene.elements.filter((item) => selected.has(item.id))
+      : undefined;
+    onSelectElements(group ? selectedElementIds : [id]);
     beginTransform(event, {
       elementId: id,
       kind: 'move',
       snapshot: element,
+      group,
       moved: false,
     });
   };
@@ -526,8 +564,9 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
 
   const preview = draft ? elementFromDraft(draft, 'draft-preview') : null;
   const canvasHost = svgRef.current?.closest('[data-testid="workspace-canvas"]');
-  const selectedId = selectedElementIds[0];
-  const selectedElement = selectedId ? scene.elements.find((element) => element.id === selectedId) : undefined;
+  const selected = new Set(selectedElementIds);
+  const selectedElements = scene.elements.filter((element) => selected.has(element.id));
+  const activeArrow = draft?.type === 'arrow' ? draft : transformKind === 'resize' ? selectedElements[0] : null;
 
   return (
     <>
@@ -561,7 +600,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
             <SceneElementShape
               key={element.id}
               element={element}
-              selected={selectedElementIds.includes(element.id)}
+              selected={selected.has(element.id)}
               drawing={drawing}
               grabbing={transformKind === 'move' && transformRef.current?.elementId === element.id}
               onPointerDown={onElementPointerDown}
@@ -580,13 +619,21 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
           ) : draft?.type === 'path' && draft.points[0] ? (
             <circle cx={draft.points[0][0]} cy={draft.points[0][1]} r={2} fill={DEFAULT_SCENE_COLOR} pointerEvents="none" />
           ) : null}
-          {selectedElement && !drawing ? (
+          {!drawing && selectedElements.map((selectedElement) => (
             <SelectionChrome
+              key={selectedElement.id}
               element={selectedElement}
               zoom={viewport.zoom}
               onHandlePointerDown={onHandlePointerDown}
+              showHandles={selected.size === 1}
             />
-          ) : null}
+          ))}
+          {activeArrow?.type === 'arrow' && (
+            <g pointerEvents="none" fill="#176bff" stroke="#fff" strokeWidth={2 / viewport.zoom}>
+              {activeArrow.startBinding && <circle cx={activeArrow.x1} cy={activeArrow.y1} r={6 / viewport.zoom} />}
+              {activeArrow.endBinding && <circle cx={activeArrow.x2} cy={activeArrow.y2} r={6 / viewport.zoom} />}
+            </g>
+          )}
         </g>
       </svg>
       {textDraft && canvasHost instanceof HTMLElement
@@ -660,11 +707,7 @@ function elementFromDraft(draft: Draft, id = cryptoRandomId()): CanvasSceneEleme
     }
     return {
       id,
-      type: draft.type,
-      x1: draft.x1,
-      y1: draft.y1,
-      x2: draft.x2,
-      y2: draft.y2,
+      ...draft,
       color: defaultElementColor(draft.type),
       strokeWidth: DEFAULT_SCENE_STROKE_WIDTH,
     };
@@ -809,9 +852,11 @@ function SelectionChrome({
   element,
   zoom,
   onHandlePointerDown,
+  showHandles,
 }: {
   element: CanvasSceneElement;
   zoom: number;
+  showHandles: boolean;
   onHandlePointerDown: (event: ReactPointerEvent, element: CanvasSceneElement, handle: TransformHandle) => void;
 }) {
   const box = boundingBox(element);
@@ -834,7 +879,7 @@ function SelectionChrome({
         strokeDasharray={`${4 / zoom} ${3 / zoom}`}
         pointerEvents="none"
       />
-      {handlesFor(element).map((handle) => {
+      {showHandles && handlesFor(element).map((handle) => {
         const pos = handlePosition(element, handle);
         return (
           <rect

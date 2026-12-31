@@ -19,6 +19,7 @@ import {
   toPersistedCanvasNode,
   type MarkdownFontSize,
 } from '@/features/canvas/persist';
+import { resolveArrowBindings } from '@/features/canvas/arrow-bindings';
 import {
   emptyCanvasScene,
   normalizeCanvasScene,
@@ -220,7 +221,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       const nodes = draft.dirty ? mergeDraft(canvas.nodes, draft.nodes) : canvas.nodes;
       const edges = draft.dirty ? mergeDraft(canvas.edges, draft.edges) : canvas.edges;
       if (draft.dirty) {
-        scene.elements = mergeDraft(scene.elements, draft.scene.elements);
+        scene.elements = resolveArrowBindings(mergeDraft(scene.elements, draft.scene.elements));
       }
       set({
         hydratedWorkspaceId: workspaceId,
@@ -469,7 +470,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       next.set(element.id, element);
     }
     set({
-      scene: { version: 1, elements: [...next.values()] },
+      scene: { ...state.scene, elements: resolveArrowBindings([...next.values()], next) },
     });
     markDirty(set);
     get().scheduleSave();
@@ -486,7 +487,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       return;
     }
     set({
-      scene: { version: 1, elements },
+      scene: { ...state.scene, elements: resolveArrowBindings(elements) },
       selectedElementIds: get().selectedElementIds.filter((id) => !remove.has(id)),
     });
     markDirty(set);

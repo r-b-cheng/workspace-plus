@@ -18,7 +18,7 @@ pub use app::{
 };
 pub use asset::{Asset, CanvasAssetContent};
 pub use canvas::{
-    Canvas, CanvasEdge, CanvasEdgeInput, CanvasNode, CanvasNodeInput, CanvasScene,
+    Canvas, CanvasArrowBinding, CanvasEdge, CanvasEdgeInput, CanvasNode, CanvasNodeInput, CanvasScene,
     CanvasSceneArrowElement, CanvasSceneElement, CanvasSceneEllipseElement, CanvasSceneLineElement,
     CanvasScenePathElement, CanvasSceneRectElement, CanvasSceneTextElement,
 };

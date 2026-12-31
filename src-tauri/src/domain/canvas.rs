@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Persisted canvas snapshot for one workspace.
@@ -39,13 +41,12 @@ impl CanvasScene {
         Self::from_elements(self.elements)
     }
 
-    pub fn from_elements(elements: Vec<CanvasSceneElement>) -> Self {
+    pub fn from_elements(mut elements: Vec<CanvasSceneElement>) -> Self {
+        elements.retain(CanvasSceneElement::is_persistable);
+        resolve_arrow_bindings(&mut elements);
         Self {
             version: 1,
-            elements: elements
-                .into_iter()
-                .filter(CanvasSceneElement::is_persistable)
-                .collect(),
+            elements,
         }
     }
 
@@ -112,6 +113,18 @@ pub struct CanvasScenePathElement {
 #[serde(rename_all = "camelCase")]
 pub struct CanvasSceneArrowElement {
     pub id: String,
+    #[serde(
+        default,
+        deserialize_with = "read_binding",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub start_binding: Option<CanvasArrowBinding>,
+    #[serde(
+        default,
+        deserialize_with = "read_binding",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub end_binding: Option<CanvasArrowBinding>,
     pub x1: f64,
     pub y1: f64,
     pub x2: f64,
@@ -120,6 +133,69 @@ pub struct CanvasSceneArrowElement {
     pub color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_width: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasArrowBinding {
+    pub element_id: String,
+    pub x: f64,
+    pub y: f64,
+}
+
+// A malformed optional binding must not discard the whole arrow.
+fn read_binding<'de, D>(deserializer: D) -> Result<Option<CanvasArrowBinding>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+fn resolve_arrow_bindings(elements: &mut [CanvasSceneElement]) {
+    if !elements.iter().any(|element| {
+        matches!(element, CanvasSceneElement::Arrow(a) if a.start_binding.is_some() || a.end_binding.is_some())
+    }) {
+        return;
+    }
+    let targets: HashMap<_, _> = elements
+        .iter()
+        .filter_map(|element| match element {
+            CanvasSceneElement::Rect(r) => Some((r.id.clone(), (r.x, r.y, r.width, r.height))),
+            CanvasSceneElement::Ellipse(e) => Some((e.id.clone(), (e.x, e.y, e.width, e.height))),
+            _ => None,
+        })
+        .collect();
+    for element in elements {
+        let CanvasSceneElement::Arrow(arrow) = element else {
+            continue;
+        };
+        for (binding, x, y) in [
+            (&mut arrow.start_binding, &mut arrow.x1, &mut arrow.y1),
+            (&mut arrow.end_binding, &mut arrow.x2, &mut arrow.y2),
+        ] {
+            let Some(anchor) = binding else { continue };
+            let point = targets
+                .get(&anchor.element_id)
+                .and_then(|&(left, top, w, h)| {
+                    let px = left + w * anchor.x;
+                    let py = top + h * anchor.y;
+                    (w > 0.0
+                        && h > 0.0
+                        && (0.0..=1.0).contains(&anchor.x)
+                        && (0.0..=1.0).contains(&anchor.y)
+                        && px.is_finite()
+                        && py.is_finite())
+                    .then_some((px, py))
+                });
+            if let Some((px, py)) = point {
+                *x = px;
+                *y = py;
+            } else {
+                *binding = None;
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -365,6 +441,34 @@ mod tests {
         assert!(!json.contains("dragging"));
         assert!(!json.contains("hovered"));
         assert!(!json.contains("laser"));
+    }
+
+    #[test]
+    fn scene_discards_bad_bindings_per_endpoint_without_losing_arrows() {
+        for invalid in [
+            serde_json::json!({"elementId":"oval","x":"bad","y":0}),
+            serde_json::json!({"elementId":"oval","x":1.5,"y":0}),
+            serde_json::json!({"elementId":"missing","x":0,"y":0}),
+            serde_json::json!({"elementId":"arrow","x":0,"y":0}),
+        ] {
+            let scene = CanvasScene::from_json_value(&serde_json::json!({
+                "elements": [
+                    {"id":"arrow","type":"arrow","x1":0,"y1":0,"x2":50,"y2":60,
+                     "startBinding":{"elementId":"oval","x":0.5,"y":1},
+                     "endBinding":invalid},
+                    {"id":"oval","type":"ellipse","x":10,"y":20,"width":40,"height":20}
+                ]
+            }));
+            let value = serde_json::to_value(&scene).unwrap();
+            let arrow = &value["elements"][0];
+            assert_eq!(arrow["startBinding"]["elementId"], "oval");
+            assert_eq!(arrow["x1"], 30.0);
+            assert_eq!(arrow["y1"], 40.0);
+            assert!(arrow.get("endBinding").is_none());
+            assert_eq!(arrow["x2"], 50.0);
+            assert_eq!(arrow["y2"], 60.0);
+            assert_eq!(CanvasScene::from_json_value(&value), scene);
+        }
     }
 
     #[test]
