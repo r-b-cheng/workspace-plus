@@ -65,6 +65,7 @@ type WhiteboardPanelProps = ResourceActions & {
   workspaceName?: string;
   workspaceApps?: WorkspaceApp[];
   previewActive?: boolean;
+  resourcesReady?: boolean;
 };
 
 const noApps: WorkspaceApp[] = [];
@@ -73,7 +74,7 @@ export function WhiteboardPanel(props: WhiteboardPanelProps) {
   return <TaskPanel key={props.workspaceId} {...props} />;
 }
 
-function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, previewActive = false, ...actions }: WhiteboardPanelProps) {
+function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, previewActive = false, resourcesReady = true, ...actions }: WhiteboardPanelProps) {
   const apps = useMemo(() => appsForCanvas(workspaceId, workspaceApps), [workspaceId, workspaceApps]);
   const appIds = useMemo(() => [...apps.keys()], [apps]);
   const [hand, setHand] = useState(false);
@@ -151,6 +152,7 @@ function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, preview
               appIds={appIds}
               hand={hand}
               previewActive={previewActive}
+              resourcesReady={resourcesReady}
               onAddApp={actions.onAddApp}
               onNote={() => createCard('sticky')}
             />
@@ -204,12 +206,13 @@ type WorkspaceCanvasProps = {
   appIds: string[];
   hand: boolean;
   previewActive: boolean;
+  resourcesReady: boolean;
   onAddApp?: () => void;
   onNote: () => void;
 };
 
 const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
-  function WorkspaceCanvas({ workspaceId, appIds, hand, previewActive, onAddApp, onNote }, ref) {
+  function WorkspaceCanvas({ workspaceId, appIds, hand, previewActive, resourcesReady, onAddApp, onNote }, ref) {
   const storeWorkspaceId = useCanvasStore((state) => state.workspaceId);
   const productNodes = useCanvasStore((state) => state.nodes);
   const productEdges = useCanvasStore((state) => state.edges);
@@ -232,10 +235,10 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
   const paneWidth = () => paneRef.current?.clientWidth || 1024;
   const appIdsKey = appIds.join('\0');
   useLayoutEffect(() => {
-    layoutResources(workspaceId, appIds, paneWidth(), 'attach');
+    if (resourcesReady) layoutResources(workspaceId, appIds, paneWidth(), 'attach');
   // Only resource membership/order changes should reconcile card positions.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutResources, workspaceId, appIdsKey]);
+  }, [layoutResources, workspaceId, appIdsKey, resourcesReady]);
 
   const mappedNodes = useMemo(() => {
     const active = new Set(appIds);
@@ -414,6 +417,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
 
   useEffect(() => {
     const isCurrentCanvas = () => {
+      if (previewActive) return false;
       const state = useCanvasStore.getState();
       return state.workspaceId === workspaceId && canMutateCanvas(state);
     };
@@ -455,7 +459,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
 
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [addImages, screenToFlowPosition, workspaceId]);
+  }, [addImages, screenToFlowPosition, workspaceId, previewActive]);
 
   const onSelectDrawingElements = useCallback(
     (ids: string[]) => {
