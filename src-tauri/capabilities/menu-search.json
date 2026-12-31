@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "menu-search",
+  "description": "Let macOS menu bar search dismiss itself and notify the main window of app status changes.",
+  "platforms": ["macOS"],
+  "windows": ["menu-search"],
+  "permissions": ["core:window:allow-hide", "core:event:allow-emit"]
+}

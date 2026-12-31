@@ -9,6 +9,7 @@ import { filterWorkspaceApps, WorkspaceAppCardGrid } from '@/features/apps/compo
 import { WorkspaceAppTabs } from '@/features/apps/components/workspace-app-tabs';
 import { WorkspaceOverview } from '@/features/apps/components/workspace-overview';
 import { useWorkspaceAppStore } from '@/features/apps/store/workspace-app-store';
+import { useMenuSearch } from '@/features/menu-search/use-menu-search';
 import { EmbedPreviewHost } from '@/features/windows/components/embed-preview-host';
 import { useWindowsChangedBridge } from '@/features/windows/listen-windows-changed';
 import { WhiteboardPanel } from '@/features/canvas/components/whiteboard-panel';
@@ -89,6 +90,7 @@ export function WorkspaceShell() {
   const retrySave = useCanvasStore((state) => state.retrySave);
 
   const [contentQuery, setContentQuery] = useState('');
+  const [workspaceReady, setWorkspaceReady] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
   const [settingsSubmitting, setSettingsSubmitting] = useState(false);
@@ -129,6 +131,9 @@ export function WorkspaceShell() {
         clearWorkspaceApps();
         clearCanvas();
       }
+      if (!cancelled) {
+        setWorkspaceReady(true);
+      }
     })();
 
     return () => {
@@ -155,6 +160,8 @@ export function WorkspaceShell() {
     },
     [loadCanvas, loadWorkspaceApps, selectWorkspace, syncAppCount],
   );
+
+  useMenuSearch(workspaceReady, handleSelectWorkspace);
 
   const handleCreated = useCallback(
     async (values: { name: string; color: string }) => {
