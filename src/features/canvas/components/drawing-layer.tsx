@@ -44,7 +44,7 @@ import { applyDrawingStyle, readDrawingStyle, saveDrawingStyle, type DrawingStyl
 import { drawingTextLayout, textCaretAt } from '../drawing-text';
 import { DrawingStyleBar } from './drawing-style-bar';
 import { DrawingTextEditor, type TextDraft } from './drawing-text-editor';
-import { InkShape } from './ink-shape';
+import { InkShape, planPenOutlines } from './ink-shape';
 
 const PATH_POINT_GAP = 2;
 const CANVAS_MIN_ZOOM = 0.35;
@@ -112,6 +112,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
   ref,
 ) {
   const scene = useCanvasStore((state) => state.scene);
+  const outlines = useMemo(() => planPenOutlines(scene.elements), [scene.elements]);
   const drawingTool = useCanvasStore((state) => state.drawingTool);
   const selectedElementIds = useCanvasStore((state) => state.selectedElementIds);
   const setDrawingTool = useCanvasStore((state) => state.setDrawingTool);
@@ -621,6 +622,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
             <SceneElementShape
               key={element.id}
               element={element}
+              outlineLimit={outlines.limits.get(element) ?? 0}
               fontReady={fontReady}
               selected={selected.has(element.id)}
               drawing={drawing}
@@ -633,6 +635,7 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
           {preview ? (
             <SceneElementShape
               element={preview}
+              outlineLimit={outlines.previewLimit(preview)}
               selected={false}
               drawing
               grabbing={false}
@@ -735,6 +738,7 @@ function elementFromDraft(draft: Draft, id = cryptoRandomId()): CanvasSceneEleme
 
 function SceneElementShape({
   element,
+  outlineLimit,
   fontReady,
   selected,
   drawing,
@@ -744,6 +748,7 @@ function SceneElementShape({
   onDoubleClick,
 }: {
   element: CanvasSceneElement;
+  outlineLimit: number;
   fontReady?: boolean;
   selected: boolean;
   drawing: boolean;
@@ -765,7 +770,7 @@ function SceneElementShape({
   };
 
   if (element.type !== 'text') {
-    return <g {...testProps}><InkShape element={element} color={color} /></g>;
+    return <g {...testProps}><InkShape element={element} color={color} outlineLimit={outlineLimit} /></g>;
   }
   if (!layout) return null;
   return (

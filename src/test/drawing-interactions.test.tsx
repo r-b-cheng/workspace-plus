@@ -186,6 +186,7 @@ it('预览与落笔路径一致，命中层包含开口箭头的两翼，复制�
     pointer(layer, 'pointermove', 310, 335);
     const preview = paths('draft-preview');
     expect(preview.join()).not.toMatch(/NaN|Infinity/);
+    if (tool === 'pen') expect(preview[0]).toMatch(/ Q.*Z/);
     pointer(layer, 'pointerup', 310, 335);
     const created = store().scene.elements.at(-1)!;
     expect(paths(created.id)).toEqual(preview);
@@ -204,6 +205,24 @@ it('预览与落笔路径一致，命中层包含开口箭头的两翼，复制�
       expect(paths(copy.id)).toEqual(preview);
     }
   }
+});
+
+it('场景轮廓预算耗尽时，新增笔迹的预览和落笔都采用相同原轨迹', () => {
+  // Each stroke reserves 44 + 4 × 245 = 1024 outline points.
+  store().upsertSceneElements(Array.from({ length: 32 }, (_, y) => ({
+    id: 'stroke-' + y, type: 'path',
+    points: Array.from({ length: 245 }, (_, i): [number, number] => [i * 5, y]),
+  })));
+  const { layer } = renderBoard();
+  act(() => store().setDrawingTool('pen'));
+  pointer(layer, 'pointerdown', 50, 200);
+  pointer(layer, 'pointermove', 75, 220);
+  pointer(layer, 'pointermove', 120, 230);
+  const path = (id: string) => screen.getByTestId('canvas-drawing-element-' + id).querySelector('path')!.getAttribute('d');
+  const preview = path('draft-preview');
+  expect(preview).toMatch(/^M[^Q]+L/);
+  pointer(layer, 'pointerup', 120, 230);
+  expect(path(store().scene.elements.at(-1)!.id)).toBe(preview);
 });
 
 it('圆角按圆弧吸附，缩放矩形后保留角度，旧方角绑定也贴合轮廓', () => {

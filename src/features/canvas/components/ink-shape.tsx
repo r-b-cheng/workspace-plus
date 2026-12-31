@@ -1,7 +1,7 @@
 import { getStroke } from 'perfect-freehand';
 import { memo, useId } from 'react';
 
-import type { CanvasSceneElement, CanvasSceneTextElement } from '@/lib/types';
+import type { CanvasSceneElement, CanvasScenePathElement, CanvasSceneTextElement } from '@/lib/types';
 import { rectangleRadius } from '../arrow-bindings';
 import { DEFAULT_SCENE_STROKE_WIDTH } from '../scene';
 import { penCoordinate } from '../scene-transform';
@@ -45,21 +45,59 @@ function segment(length: number, head: number, drift: number) {
     Q ${length - head / 2} ${wing * 0.45 - drift / 3} ${length - head} ${wing}`;
 }
 
-// Sharp reversals generate two fans of outline points in perfect-freehand.
-// Budget before allocating the outline, including for short zigzags.
-function canOutline(points: [number, number][]) {
-  let budget = 2048 - points.length;
-  if (budget < 0) return false;
+const SCENE_OUTLINE_POINTS = 32768;
+const penLimits = new WeakMap<CanvasScenePathElement, number>();
+
+function outlinePointLimit(samples: number) {
+  return 44 + 4 * samples;
+}
+
+function estimatePenLimit({ points }: CanvasScenePathElement) {
+  if (points.length > 2048) return 0;
+  // Usually two outline points per sample plus the cap. Each sharp turn
+  // adds two 14-point fans. Allow one even on a short, ordinary stroke.
+  const limit = outlinePointLimit(points.length);
+  let estimate = 16 + 2 * points.length;
   for (let i = 0; i < points.length; i++) {
     const [x, y] = points[i];
-    if (x !== penCoordinate(x) || y !== penCoordinate(y)) return false;
+    if (x !== penCoordinate(x) || y !== penCoordinate(y)) return 0;
     if (i < 2) continue;
     const [bx, by] = points[i - 1];
     const [ax, ay] = points[i - 2];
-    if ((x - bx) * (bx - ax) + (y - by) * (by - ay) <= 0) budget -= 24;
-    if (budget < 0) return false;
+    if ((x - bx) * (bx - ax) + (y - by) * (by - ay) <= 0) estimate += 28;
+    if (estimate > limit) return 0;
   }
-  return true;
+  return limit;
+}
+
+// Scene edits replace path objects. Reuse estimates for untouched paths,
+// including rejected ones, when a different element moves or changes.
+function penLimit(element: CanvasScenePathElement) {
+  const cached = penLimits.get(element);
+  if (cached !== undefined) return cached;
+  const limit = estimatePenLimit(element);
+  penLimits.set(element, limit);
+  return limit;
+}
+
+export function planPenOutlines(elements: CanvasSceneElement[]) {
+  const limits = new Map<CanvasSceneElement, number>();
+  let remaining = SCENE_OUTLINE_POINTS;
+  // A new stroke is appended to the scene, so its preview has exactly
+  // the same space available as it will have after pointer-up.
+  function previewLimit(element: CanvasSceneElement) {
+    if (element.type !== 'path') return 0;
+    const limit = penLimit(element);
+    return limit <= remaining ? limit : 0;
+  }
+  for (const element of elements) {
+    if (remaining < outlinePointLimit(2)) break;
+    const limit = previewLimit(element);
+    if (!limit) continue;
+    limits.set(element, limit);
+    remaining -= limit;
+  }
+  return { limits, previewLimit };
 }
 
 function SimplePen({ points, width, color }: { points: [number, number][]; width: number; color: string }) {
@@ -76,8 +114,8 @@ function SimplePen({ points, width, color }: { points: [number, number][]; width
   );
 }
 
-function penOutline(points: [number, number][], width: number) {
-  if (!canOutline(points)) return null;
+function penOutline(points: [number, number][], width: number, limit: number) {
+  if (!limit) return null;
   const outline = getStroke(points, {
     size: width * 1.6,
     thinning: 0.24,
@@ -88,7 +126,8 @@ function penOutline(points: [number, number][], width: number) {
   });
   // Keep the input samples intact for edits and exchange. Limit precision
   // only on the much denser display outline of a long pen stroke.
-  if (!outline.length || outline.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) return null;
+  if (!outline.length || outline.length > limit) return null;
+  if (outline.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) return null;
   let [px, py] = outline[outline.length - 1];
   let path = `M${px} ${py} Q`;
   for (const [x, y] of outline) {
@@ -99,11 +138,15 @@ function penOutline(points: [number, number][], width: number) {
   return path + 'Z';
 }
 
-export const InkShape = memo(function InkShape({ element, color }: { element: Shape; color: string }) {
+export const InkShape = memo(function InkShape({ element, color, outlineLimit }: {
+  element: Shape;
+  color: string;
+  outlineLimit?: number;
+}) {
   const width = element.strokeWidth ?? DEFAULT_SCENE_STROKE_WIDTH;
   const hitWidth = Math.max(12, width + 8);
   if (element.type === 'path') {
-    const path = penOutline(element.points, penCoordinate(width));
+    const path = penOutline(element.points, penCoordinate(width), outlineLimit ?? penLimit(element));
     if (!path) return <SimplePen points={element.points} width={penCoordinate(width)} color={color} />;
     return (
       <path
