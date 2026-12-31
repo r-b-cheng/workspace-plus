@@ -231,6 +231,41 @@ describe('canvas store 工作区隔离与保存重试', () => {
     expect(useCanvasStore.getState().nodes).toEqual(saved.nodes);
   });
 
+  it('切换保存期间完成的图片导入会随原工作区一起保存', async () => {
+    vi.mocked(canvasApi.getCanvas).mockImplementation(async ({ workspaceId }) => mockCanvas({ workspaceId }));
+    vi.mocked(canvasApi.saveCanvasAsset).mockResolvedValueOnce({
+      id: 'asset-1',
+      assetType: 'canvas_image',
+      fileName: 'shot.png',
+      mimeType: 'image/png',
+      storagePath: 'asset-1.png',
+      source: 'clipboard',
+      createdAt: '2026-08-21T10:00:00Z',
+    });
+    let finishSave!: (canvas: Canvas) => void;
+    vi.mocked(canvasApi.saveCanvas).mockReturnValueOnce(new Promise<Canvas>((resolve) => {
+      finishSave = resolve;
+    }));
+
+    const store = useCanvasStore.getState();
+    await store.loadCanvas('ws-1');
+    const note = store.createMarkdownCard()!;
+    const importing = store.addImageFromFile(new File(['image'], 'shot.png', { type: 'image/png' }), 'clipboard');
+    const switching = store.loadCanvas('ws-2');
+    const image = await importing;
+    expect(image).toMatchObject({ workspaceId: 'ws-1', assetId: 'asset-1' });
+    vi.mocked(canvasApi.saveCanvas).mockResolvedValueOnce(mockCanvas({ nodes: [note, image!] }));
+    finishSave(mockCanvas({ nodes: [note] }));
+    await switching;
+
+    expect(canvasApi.saveCanvas).toHaveBeenCalledTimes(2);
+    expect(canvasApi.saveCanvas).toHaveBeenLastCalledWith(expect.objectContaining({
+      workspaceId: 'ws-1',
+      nodes: [expect.objectContaining({ id: note.id }), expect.objectContaining({ assetId: 'asset-1' })],
+    }));
+    expect(useCanvasStore.getState()).toMatchObject({ workspaceId: 'ws-2', nodes: [], dirty: false });
+  });
+
   it('重新读取时返回错误工作区，旧的加载状态不能继续授权保存', async () => {
     vi.mocked(canvasApi.getCanvas)
       .mockResolvedValueOnce(mockCanvas())
