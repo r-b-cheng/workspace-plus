@@ -78,6 +78,9 @@ describe('工作区预览模式', () => {
     vi.mocked(canvasApi.getCanvas).mockImplementation(async ({ workspaceId }) =>
       mockCanvas({ workspaceId: workspaceId ?? 'ws-1' }),
     );
+    vi.mocked(canvasApi.saveCanvas).mockImplementation(async ({ workspaceId }) =>
+      mockCanvas({ workspaceId, nodes: useCanvasStore.getState().nodes }),
+    );
     vi.mocked(appApi.focusWorkspaceApp).mockResolvedValue(mockWorkspaceApp());
     vi.mocked(appApi.releaseEmbeddedWindow).mockResolvedValue({ released: false });
   });

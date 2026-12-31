@@ -8,7 +8,7 @@ test('mock focus 返回 WindowClosed 时出现关闭提示和重开按钮', asyn
   await openMockApp(page);
   await createWorkspace(page, '关闭提示工作区');
   await addInstalledApp(page, 'app-chrome');
-  await expect(page.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'running');
+  await expect(page.getByTestId('canvas-resource-card')).toHaveAttribute('data-app-status', 'running');
 
   await page.evaluate(() => {
     if (!window.__E2E_MOCK_CONTROL__) {
@@ -17,15 +17,15 @@ test('mock focus 返回 WindowClosed 时出现关闭提示和重开按钮', asyn
     window.__E2E_MOCK_CONTROL__.failNextFocus = true;
   });
 
-  await page.getByTestId('workspace-app-activate-button').click();
+  await page.getByTestId('canvas-resource-card').getByRole('button', { name: /切换窗口/ }).click();
 
   await expect(page.getByTestId('window-closed-banner')).toBeVisible();
   await expect(page.getByTestId('window-closed-banner')).toContainText('窗口已关闭');
-  await expect(page.getByTestId('window-closed-hint')).toBeVisible();
-  await expect(page.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'closed');
-  await expect(page.locator('[data-testid^="workspace-app-reopen-button-"]')).toBeVisible();
+  await expect(page.getByTestId('canvas-resource-card').getByText('窗口已关闭', { exact: false })).toBeVisible();
+  await expect(page.getByTestId('canvas-resource-card')).toHaveAttribute('data-app-status', 'closed');
+  await expect(page.getByTestId('canvas-resource-card').getByRole('button', { name: /重新打开/ })).toBeVisible();
 
-  await page.locator('[data-testid^="workspace-app-reopen-button-"]').click();
-  await expect(page.getByTestId('workspace-app-card')).toHaveCount(1);
-  await expect(page.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'running');
+  await page.getByTestId('canvas-resource-card').getByRole('button', { name: /重新打开/ }).click();
+  await expect(page.getByTestId('canvas-resource-card')).toHaveCount(1);
+  await expect(page.getByTestId('canvas-resource-card')).toHaveAttribute('data-app-status', 'running');
 });

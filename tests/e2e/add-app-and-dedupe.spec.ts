@@ -9,9 +9,9 @@ test('添加软件后出现卡片，重复添加不长第二张', async ({ page 
   await createWorkspace(page, '软件工作区');
 
   await addInstalledApp(page, 'app-chrome');
-  await expect(page.getByTestId('workspace-app-card')).toHaveCount(1);
-  await expect(page.getByTestId('workspace-app-card')).toContainText('Chrome');
-  await expect(page.getByTestId('workspace-app-card')).toHaveAttribute('data-app-status', 'running');
+  await expect(page.getByTestId('canvas-resource-card')).toHaveCount(1);
+  await expect(page.getByTestId('canvas-resource-card')).toContainText('Chrome');
+  await expect(page.getByTestId('canvas-resource-card')).toHaveAttribute('data-app-status', 'running');
 
   await page.getByTestId('add-app-button').click();
   await expect(page.getByTestId('add-app-dialog')).toBeVisible();
@@ -20,5 +20,5 @@ test('添加软件后出现卡片，重复添加不长第二张', async ({ page 
 
   await page.getByTestId('installed-app-result-app-chrome').click();
   await expect(page.getByTestId('add-app-dialog')).toBeHidden();
-  await expect(page.getByTestId('workspace-app-card')).toHaveCount(1);
+  await expect(page.getByTestId('canvas-resource-card')).toHaveCount(1);
 });

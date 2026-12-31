@@ -303,3 +303,17 @@
   .studio-toolbar { width: 94%; flex-wrap: wrap; border-radius: 18px; justify-content: center; }
   .studio-zoom { bottom: 104px; }
 }
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .studio-glass {
+    background: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  .studio-glass, .studio-resource, .studio-card {
+    border: 1px solid currentColor;
+  }
+}
