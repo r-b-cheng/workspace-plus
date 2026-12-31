@@ -242,7 +242,8 @@ export const DrawingLayer = forwardRef<DrawingLayerHandle, DrawingLayerProps>(fu
         const moved = moveLineEndpoint(session.snapshot, session.handle, { x, y }, { lockAxis: event.shiftKey });
         if (moved.type === 'arrow') {
           const point = handlePosition(moved, session.handle);
-          const snap = snapArrowPoint(useCanvasStore.getState().scene.elements, point, viewport.zoom);
+          const lockedCoordinate = event.shiftKey ? (moved.y1 === moved.y2 ? 'y' : 'x') : undefined;
+          const snap = snapArrowPoint(useCanvasStore.getState().scene.elements, point, viewport.zoom, lockedCoordinate);
           moved[session.handle === 'start' ? 'startBinding' : 'endBinding'] = snap.binding;
         }
         upsertSceneElements([moved]);

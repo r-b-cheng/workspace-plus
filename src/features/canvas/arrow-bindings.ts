@@ -47,7 +47,12 @@ function ellipseAnchor({ id, width, height }: Target, dx: number, dy: number): C
   };
 }
 
-export function snapArrowPoint(elements: CanvasSceneElement[], pointer: Point, zoom: number) {
+export function snapArrowPoint(
+  elements: CanvasSceneElement[],
+  pointer: Point,
+  zoom: number,
+  lockedCoordinate?: 'x' | 'y',
+) {
   let best: Point & { binding?: CanvasArrowBinding } = pointer;
   let radius = 12 / zoom;
   for (const target of elements) {
@@ -57,6 +62,7 @@ export function snapArrowPoint(elements: CanvasSceneElement[], pointer: Point, z
     if (dx < -radius || dy < -radius || dx > target.width + radius || dy > target.height + radius) continue;
     const binding = target.type === 'rect' ? rectangleAnchor(target, dx, dy) : ellipseAnchor(target, dx, dy);
     const point = anchor(target, binding);
+    if (lockedCoordinate && Math.abs(point[lockedCoordinate] - pointer[lockedCoordinate]) > 1e-8) continue;
     const distance = Math.hypot(pointer.x - point.x, pointer.y - point.y);
     if (distance <= radius) {
       radius = distance;

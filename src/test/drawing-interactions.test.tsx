@@ -162,6 +162,19 @@ it('绘制时双端预览，拖动端点离开后只解除该端，再次接近�
   expect(store().scene.elements[3]).toMatchObject({ endBinding: { elementId: 'oval', x: 0.5, y: 0 } });
 });
 
+it('Shift 拖动端点时避开偏离锁定轴的边，允许吸附同轴目标', () => {
+  store().upsertSceneElements([{ ...box, id: 'below', x: 125, y: 66, width: 50 }]);
+  const { layer } = renderBoard();
+  select('arrow');
+  pointer(screen.getByTestId('canvas-drawing-handle-arrow-end'), 'pointerdown', 200, 60, true);
+  pointer(layer, 'pointermove', 150, 63, true);
+  expect(store().scene.elements[0]).toMatchObject({ x2: 150, y2: 60 });
+  expect(store().scene.elements[0]).not.toHaveProperty('endBinding');
+  pointer(layer, 'pointermove', 196, 63, true);
+  pointer(layer, 'pointerup', 196, 63, true);
+  expect(store().scene.elements[0]).toMatchObject({ x2: 200, y2: 60, endBinding: arrow.endBinding });
+});
+
 it('目标移动缩放后保存重载，删除时保留最后位置，损坏锚点不影响合法端点', async () => {
   const { layer, unmount } = renderBoard();
   pointer(screen.getByTestId('canvas-drawing-element-box'), 'pointerdown', 60, 60);
