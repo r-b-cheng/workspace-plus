@@ -106,6 +106,7 @@ export const appApi = {
   ): Promise<ReleaseEmbeddedWindowResult> {
     return callCommand<ReleaseEmbeddedWindowResult>('release_embedded_window', {
       workspaceAppId: input.workspaceAppId,
+      throughPreviewSeq: input.throughPreviewSeq,
     });
   },
 
