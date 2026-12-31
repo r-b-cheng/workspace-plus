@@ -283,7 +283,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     const grid = resourceGrid(appIds, width, state.nodes, state.scene);
     let nodes: CanvasNode[];
     if (action === 'attach') {
-      const added = missingResources(workspaceId, state.nodes, grid);
+      const added = missingResources(workspaceId, state.nodes, grid, state.scene);
       if (!added.length) return false;
       nodes = [...state.nodes, ...added];
     } else {

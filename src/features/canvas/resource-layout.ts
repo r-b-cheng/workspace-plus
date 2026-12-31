@@ -71,8 +71,9 @@ export function resourceGrid(
   return positions;
 }
 
-export function missingResources(workspaceId: string, nodes: CanvasNode[], grid: ResourceGrid) {
-  const occupied = nodes.filter((node) => grid.has(resourceAppId(node) ?? ''));
+export function missingResources(workspaceId: string, nodes: CanvasNode[], grid: ResourceGrid, scene?: CanvasScene) {
+  const occupied = nodes.filter((node) => !resourceAppId(node) || grid.has(resourceAppId(node) ?? ''));
+  const drawings = scene?.elements.map(boundingBox) ?? [];
   const existing = new Set(occupied.map(resourceAppId));
   const added: CanvasNode[] = [];
   const now = new Date().toISOString();
@@ -80,7 +81,13 @@ export function missingResources(workspaceId: string, nodes: CanvasNode[], grid:
     if (existing.has(workspaceAppId)) continue;
     // The user may already have dragged another resource into this slot.
     let y = point.y;
-    while (occupied.some((node) => Math.abs(node.x - point.x) < RESOURCE_WIDTH && Math.abs(node.y - y) < RESOURCE_HEIGHT)) {
+    while (occupied.some((node) =>
+      node.x < point.x + RESOURCE_WIDTH && node.x + (node.width ?? DEFAULT_MARKDOWN_WIDTH) > point.x &&
+      node.y < y + RESOURCE_HEIGHT && node.y + (node.height ?? DEFAULT_MARKDOWN_HEIGHT) > y,
+    ) || drawings.some((box) =>
+      box.x < point.x + RESOURCE_WIDTH && box.x + box.width > point.x &&
+      box.y < y + RESOURCE_HEIGHT && box.y + box.height > y,
+    )) {
       y += RESOURCE_HEIGHT + GAP;
     }
     const node: CanvasNode = {
