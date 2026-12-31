@@ -6,8 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } f
 import { saveExcalidrawFile } from '@/features/api/excalidraw-api';
 import { prepareExport } from '../excalidraw/export';
 import { prepareImport } from '../excalidraw/import';
-import { Issues, MAX_FILE_BYTES, type Drawing } from '../excalidraw/shared';
-import { normalizeCanvasSceneElement } from '../scene';
+import { MAX_FILE_BYTES, type Drawing } from '../excalidraw/shared';
 import { canMutateCanvas, useCanvasStore } from '../store/canvas-store';
 
 type Preview =
@@ -23,22 +22,6 @@ type Props = {
   onMenuKey: KeyboardEventHandler<HTMLDivElement>;
   onImported: () => void;
 };
-
-// Check the active scene schema before committing to a canvas with older style or binding support.
-function canvasLimitations(elements: Drawing[]) {
-  const issues = new Issues();
-  for (const element of elements) {
-    if (element.type !== 'text' && element.type !== 'arrow') continue;
-    const stored: Drawing | null = normalizeCanvasSceneElement(element);
-    if (element.type === 'text' && element.fontFamily !== (stored?.fontFamily ?? 'sans')) {
-      issues.add('当前画布使用默认字体');
-    }
-    if ((element.startBinding && !stored?.startBinding) || (element.endBinding && !stored?.endBinding)) {
-      issues.add('当前画布无法保留箭头绑定');
-    }
-  }
-  return issues.list();
-}
 
 // Keyed by the active, editable workspace so a pending read cannot target another task.
 export function ExcalidrawFiles({ workspaceId, open, onToggle, onClose, onMenuKey, onImported }: Props) {
@@ -65,7 +48,6 @@ export function ExcalidrawFiles({ workspaceId, open, onToggle, onClose, onMenuKe
       try {
         const text = new TextDecoder('utf-8', { fatal: true }).decode(reader.result as ArrayBuffer);
         const result = prepareImport(text);
-        result.issues.push(...canvasLimitations(result.elements));
         setPreview({ action: '导入', ...result, count: result.elements.length });
       } catch (error) {
         fail(error instanceof TypeError ? new Error('文件需要使用 UTF-8 编码。') : error);

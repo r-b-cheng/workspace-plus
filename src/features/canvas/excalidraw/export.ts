@@ -29,7 +29,7 @@ function geometry(element: Drawing, issues: Issues) {
     if (!coordinate(x) || !coordinate(y) || !validSize(fontSize) || !text.trim()) return null;
     const lineHeight = fontFamily === 'mono' ? 1.2 : 1.15;
     const lines = text.split('\n');
-    const width = lines.reduce((max, line) => Math.max(max, estimateTextSize(line, fontSize).width), 0);
+    const { width } = estimateTextSize(text, fontSize, fontFamily);
     const height = fontSize * lines.length * lineHeight;
     if (!coordinate(width) || !coordinate(height)) return null;
     if (fontFamily === 'serif') issues.add('衬线字体在 Excalidraw 中使用 Helvetica，保留回导标记');

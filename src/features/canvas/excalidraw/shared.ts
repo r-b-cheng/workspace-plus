@@ -1,11 +1,4 @@
-import type { CanvasSceneElement } from '@/lib/types';
-
-export type Anchor = { elementId: string; x: number; y: number };
-export type Drawing = CanvasSceneElement & {
-  fontFamily?: 'sans' | 'serif' | 'mono';
-  startBinding?: Anchor;
-  endBinding?: Anchor;
-};
+export type { CanvasArrowBinding as Anchor, CanvasSceneElement as Drawing } from '@/lib/types';
 export type Point = [number, number];
 
 export const MAX_FILE_BYTES = 12 * 1024 * 1024;

@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { prepareExport } from '@/features/canvas/excalidraw/export';
 import { prepareImport } from '@/features/canvas/excalidraw/import';
 import type { Drawing } from '@/features/canvas/excalidraw/shared';
+import { normalizeCanvasScene } from '@/features/canvas/scene';
 
 const style = { color: '#176bff', strokeWidth: 3 };
 const shape = { x: -40, y: 10, width: 60, height: 30, ...style };
 const line = { x1: 20, y1: 25, x2: -100, y2: 25, ...style };
-const drawings: Drawing[] = [
+const drawings = [
   { type: 'arrow', id: 'a', ...line, startBinding: { elementId: 'r', x: 1, y: 0.5 },
     endBinding: { elementId: 'e', x: 0, y: 0.5 } },
   { type: 'rect', id: 'r', ...shape, fill: '#ffd400' },
@@ -15,7 +16,7 @@ const drawings: Drawing[] = [
   { type: 'line', id: 'l', ...line, y2: -20 },
   { type: 'path', id: 'p', ...style, points: [[-50, 30], [-61, -5], [3, 4]] },
   { type: 'text', id: 't', text: 'Hello\n世界', x: 10, y: 20, fontSize: 24, fontFamily: 'mono', color: '#483d8b' },
-];
+] satisfies [Drawing, ...Drawing[]];
 
 const box = { type: 'rectangle', id: 'r', ...shape, strokeColor: '#111111' };
 function file(elements: unknown[], files = {}) {
@@ -38,6 +39,7 @@ describe('Excalidraw v2 文件交换', () => {
 
     const imported = prepareImport(exported.json);
     expect(imported.issues).toEqual([]);
+    expect(normalizeCanvasScene(imported).elements).toEqual(imported.elements);
     const ids = imported.elements.map(e => e.id);
     expect(new Set([...ids, ...scene.elements.map((e: Drawing) => e.id)]).size).toBe(12);
     expect(imported.elements).toEqual(drawings.map((e, i) => ({
@@ -60,8 +62,8 @@ describe('Excalidraw v2 文件交换', () => {
       { type: 'diamond', id: 'diamond' },
     ]));
     expect(elements).toHaveLength(2);
-    expect(elements[1].startBinding).toEqual({ elementId: elements[0].id, x: 1, y: 0.5 });
-    expect(elements[1].endBinding).toBeUndefined();
+    expect(elements[1]).toMatchObject({ type: 'arrow', startBinding: { elementId: elements[0].id, x: 1, y: 0.5 } });
+    expect(elements[1]).not.toHaveProperty('endBinding');
     for (const issue of ['链接', '锁定', '纹理', '抖动', '分组', '点线', '透明度', '圆角', '单箭头',
       '近似', '目标无效', '多段线', '旋转', 'diamond']) expect(issues.join()).toContain(issue);
     expect(JSON.stringify(elements)).not.toContain('https:');
@@ -95,6 +97,6 @@ describe('Excalidraw v2 文件交换', () => {
     for (const issue of ['图片卡片', '任务卡片', '连线', '解除目标', '衬线字体']) expect(exported.issues.join()).toContain(issue);
     expect(exported.json).not.toContain('private-url');
     expect(JSON.parse(exported.json).elements[0].startBinding).toBeNull();
-    expect(prepareImport(exported.json).elements[1].fontFamily).toBe('serif');
+    expect(prepareImport(exported.json).elements[1]).toMatchObject({ type: 'text', fontFamily: 'serif' });
   });
 });
