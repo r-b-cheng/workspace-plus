@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { isExiting } from '@/app/exit';
 import { useTranslation } from '@/lib/i18n';
 import { AddAppDialog } from '@/features/apps/components/add-app-dialog';
 import { Button } from '@/components/ui/button';
@@ -17,6 +18,7 @@ import { settingsApi } from '@/features/api/settings-api';
 import { toAppApiError } from '@/features/api/tauri-client';
 import { QuickSwitchPanel, useQuickSwitchBridge } from '@/features/quick-switch';
 import { SettingsDialog } from '@/features/settings/components/settings-dialog';
+import { AppUpdates } from '@/features/updates/app-updates';
 import { CreateWorkspaceDialog } from '@/features/workspaces/components/create-workspace-dialog';
 import { DeleteWorkspaceDialog } from '@/features/workspaces/components/delete-workspace-dialog';
 import { EmptyWorkspacesState } from '@/features/workspaces/components/empty-workspaces-state';
@@ -152,6 +154,7 @@ export function WorkspaceShell() {
 
   const handleSelectWorkspace = useCallback(
     async (workspaceId: string) => {
+      if (isExiting()) return;
       await loadCanvas(workspaceId);
       if (useCanvasStore.getState().workspaceId !== workspaceId) {
         return;
@@ -441,6 +444,7 @@ export function WorkspaceShell() {
       />
 
       <QuickSwitchPanel />
+      <AppUpdates settingsOpen={settingsOpen} />
 
       <AddAppDialog
         open={appDialogOpen}
