@@ -1,3 +1,4 @@
+import { translate } from '@/lib/i18n';
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 
 export function isImageFile(file: File | Blob): boolean {
@@ -6,7 +7,7 @@ export function isImageFile(file: File | Blob): boolean {
 
 export function assertImageSize(file: Blob): void {
   if (file.size > MAX_IMAGE_BYTES) {
-    throw new Error('图片过大，请选择 12MB 以内的文件。');
+    throw new Error(translate('图片过大，请选择 12MB 以内的文件。'));
   }
 }
 
@@ -18,7 +19,7 @@ export function blobToBase64(blob: Blob): Promise<string> {
       const comma = result.indexOf(',');
       resolve(comma >= 0 ? result.slice(comma + 1) : result);
     };
-    reader.onerror = () => reject(reader.error ?? new Error('无法读取图片'));
+    reader.onerror = () => reject(reader.error ?? new Error(translate('无法读取图片')));
     reader.readAsDataURL(blob);
   });
 }

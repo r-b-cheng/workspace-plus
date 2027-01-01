@@ -17,7 +17,7 @@ pub fn enable_menu_search(window: WebviewWindow) -> tauri::Result<()> {
 
     TrayIconBuilder::with_id(SEARCH)
         .icon(tauri::include_image!("icons/32x32.png"))
-        .tooltip("搜索工作区和软件")
+        .tooltip("Workspace Plus")
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -90,7 +90,7 @@ fn open_search(app: &AppHandle, rect: Rect) -> tauri::Result<()> {
         None => {
             let window =
                 WebviewWindowBuilder::new(app, SEARCH, WebviewUrl::App("search.html".into()))
-                    .title("搜索工作区和软件")
+                    .title("Workspace Plus")
                     .inner_size(WIDTH, 360.0)
                     .resizable(false)
                     .decorations(false)

@@ -1,5 +1,6 @@
 import { FolderPlus, RefreshCw } from 'lucide-react';
 
+import { useTranslation } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -43,6 +44,7 @@ export function AddAppDialog({
   onRefresh,
   onAddManual,
 }: AddAppDialogProps) {
+  const t = useTranslation();
   const macOS = isMacOS();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -51,19 +53,19 @@ export function AddAppDialog({
         className="top-20 left-1/2 w-[360px] max-w-[360px] translate-x-[-50%] translate-y-0 gap-0 rounded-[10px] border-[#e0e6f0] p-5"
       >
         <DialogHeader className="mb-3.5 text-left">
-          <DialogTitle>添加软件到工作区</DialogTitle>
-          <DialogDescription>点击软件即可启动并加入当前工作区</DialogDescription>
+          <DialogTitle>{t('添加软件到工作区')}</DialogTitle>
+          <DialogDescription>{t('点击软件即可启动并加入当前工作区')}</DialogDescription>
         </DialogHeader>
         <Input
           data-testid="add-app-search-input"
-          placeholder="搜索软件名称"
+          placeholder={t('搜索软件名称')}
           className="mb-3.5 h-11 rounded-lg"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
         />
         <ScrollArea className="max-h-72">
           {loading ? (
-            <p className="py-6 text-sm text-muted-foreground">正在加载软件列表…</p>
+            <p className="py-6 text-sm text-muted-foreground">{t('正在加载软件列表…')}</p>
           ) : (
             <AppSearchResults
               apps={apps}
@@ -84,7 +86,7 @@ export function AddAppDialog({
             onClick={onRefresh}
           >
             <RefreshCw size={16} />
-            {refreshing ? '刷新中…' : '刷新软件列表'}
+            {refreshing ? t('刷新中…') : t('刷新软件列表')}
           </Button>
           <Button
             type="button"
@@ -95,7 +97,7 @@ export function AddAppDialog({
             onClick={onAddManual}
           >
             <FolderPlus size={16} />
-            {macOS ? '手动添加 .app' : '手动添加 exe / lnk'}
+            {macOS ? t('手动添加 .app') : t('手动添加 exe / lnk')}
           </Button>
         </div>
       </DialogContent>

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 
+import { useTranslation } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import {
   currentEmbedPreviewSeq,
@@ -17,6 +18,7 @@ type EmbedPreviewHostProps = {
 const BOUNDS_UPDATE_DEBOUNCE_MS = 80;
 
 export function EmbedPreviewHost({ active, pending = false, onExit }: EmbedPreviewHostProps) {
+  const t = useTranslation();
   const surfaceRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -83,7 +85,7 @@ export function EmbedPreviewHost({ active, pending = false, onExit }: EmbedPrevi
         data-testid="embed-preview-exit-button"
         onClick={onExit}
       >
-        {EXIT_EMBED_PREVIEW_LABEL}
+        {t(EXIT_EMBED_PREVIEW_LABEL)}
       </Button>
       <div
         ref={surfaceRef}
@@ -91,7 +93,7 @@ export function EmbedPreviewHost({ active, pending = false, onExit }: EmbedPrevi
         data-testid="embed-preview-host-surface"
         className="pointer-events-none flex min-h-0 flex-1 items-center justify-center rounded-[10px] border border-dashed border-border bg-muted/30"
       >
-        {pending ? <span className="text-sm text-muted-foreground">正在放入窗口…</span> : null}
+        {pending ? <span className="text-sm text-muted-foreground">{t('正在放入窗口…')}</span> : null}
       </div>
     </section>
   );

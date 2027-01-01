@@ -1,3 +1,4 @@
+import { translate } from '@/lib/i18n';
 import { AppApiError, callCommand } from '@/features/api/tauri-client';
 import { isMacOS } from '@/lib/platform';
 import type {
@@ -23,8 +24,8 @@ export async function pickManualAppPath(): Promise<string | null> {
     const selected = await open({
       multiple: false,
       filters: isMacOS()
-        ? [{ name: '应用程序', extensions: ['app'] }]
-        : [{ name: '可执行文件或快捷方式', extensions: ['exe', 'lnk'] }],
+        ? [{ name: translate('应用程序'), extensions: ['app'] }]
+        : [{ name: translate('可执行文件或快捷方式'), extensions: ['exe', 'lnk'] }],
     });
 
     if (typeof selected === 'string' && selected.trim()) {
@@ -35,7 +36,7 @@ export async function pickManualAppPath(): Promise<string | null> {
     if (error instanceof AppApiError) {
       throw error;
     }
-    throw new AppApiError('Internal', '无法打开文件选择对话框', error);
+    throw new AppApiError('Internal', translate('无法打开文件选择对话框'), error);
   }
 }
 

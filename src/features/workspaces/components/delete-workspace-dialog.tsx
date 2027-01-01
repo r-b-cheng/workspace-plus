@@ -1,3 +1,4 @@
+import { useTranslation } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -28,14 +29,15 @@ export function DeleteWorkspaceDialog({
   onOpenChange,
   onConfirm,
 }: DeleteWorkspaceDialogProps) {
+  const t = useTranslation();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent data-testid="delete-workspace-dialog" className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>删除工作区</DialogTitle>
+          <DialogTitle>{t('删除工作区')}</DialogTitle>
           <DialogDescription data-testid="delete-workspace-confirm-copy">
-            {workspaceName ? `确定删除「${workspaceName}」吗？` : '确定删除这个工作区吗？'}
-            {DELETE_WORKSPACE_CONFIRM_COPY}
+            {workspaceName ? t('确定删除「{value}」吗？', workspaceName) : t('确定删除这个工作区吗？')}
+            {t(DELETE_WORKSPACE_CONFIRM_COPY)}
           </DialogDescription>
         </DialogHeader>
         {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
@@ -46,7 +48,7 @@ export function DeleteWorkspaceDialog({
             data-testid="delete-workspace-cancel"
             onClick={() => onOpenChange(false)}
           >
-            取消
+            {t('取消')}
           </Button>
           <Button
             type="button"
@@ -55,7 +57,7 @@ export function DeleteWorkspaceDialog({
             disabled={submitting}
             onClick={() => void onConfirm()}
           >
-            {submitting ? '删除中…' : '删除工作区'}
+            {submitting ? t('删除中…') : t('删除工作区')}
           </Button>
         </DialogFooter>
       </DialogContent>

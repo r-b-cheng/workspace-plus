@@ -1,3 +1,4 @@
+import { useTranslation } from '@/lib/i18n';
 import type { InstalledApp } from '@/lib/types';
 
 export function filterInstalledApps(apps: InstalledApp[], query: string): InstalledApp[] {
@@ -28,10 +29,11 @@ export function AppSearchResults({
   launchingAppIds = [],
   onSelect,
 }: AppSearchResultsProps) {
+  const t = useTranslation();
   const visibleApps = filterInstalledApps(apps, query);
 
   if (visibleApps.length === 0) {
-    return <p className="py-6 text-sm text-muted-foreground">没有匹配的软件</p>;
+    return <p className="py-6 text-sm text-muted-foreground">{t('没有匹配的软件')}</p>;
   }
 
   return (
@@ -54,7 +56,7 @@ export function AppSearchResults({
               ) : null}
             </span>
             <small className="shrink-0 text-muted-foreground" data-testid={`installed-app-action-${app.id}`}>
-              {launching ? '启动中' : app.alreadyInWorkspace ? '已在当前工作区' : '添加并打开'}
+              {launching ? t('启动中') : app.alreadyInWorkspace ? t('已在当前工作区') : t('添加并打开')}
             </small>
           </button>
         );

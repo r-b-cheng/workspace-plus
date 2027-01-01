@@ -1,3 +1,4 @@
+import { translate } from '@/lib/i18n';
 import type { CanvasNode } from '@/lib/types';
 import { cryptoRandomId } from '../persist';
 import { DEFAULT_SCENE_FONT_SIZE, DEFAULT_SCENE_STROKE_WIDTH, inkColor } from '../scene';
@@ -14,7 +15,7 @@ function binding(anchor: Anchor | undefined, arrowId: string, targets: Map<strin
   if (!anchor) return null;
   const target = targets.get(anchor.elementId);
   if (!target || ![anchor.x, anchor.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1)) {
-    issues.add('解除目标缺失或锚点无效的箭头绑定');
+    issues.add(translate('解除目标缺失或锚点无效的箭头绑定'));
     return null;
   }
   if (target.boundElements.at(-1)?.id !== arrowId) target.boundElements.push({ id: arrowId, type: 'arrow' });
@@ -32,8 +33,8 @@ function geometry(element: Drawing, issues: Issues) {
     const { width } = estimateTextSize(text, fontSize, fontFamily);
     const height = fontSize * lines.length * lineHeight;
     if (!coordinate(width) || !coordinate(height)) return null;
-    if (fontFamily === 'hand') issues.add('手写字体改用 Excalifont，字形和行距近似，多行文字高度可能变化');
-    if (fontFamily === 'serif') issues.add('衬线字体在 Excalidraw 中使用 Helvetica，保留回导标记');
+    if (fontFamily === 'hand') issues.add(translate('手写字体改用 Excalifont，字形和行距近似，多行文字高度可能变化'));
+    if (fontFamily === 'serif') issues.add(translate('衬线字体在 Excalidraw 中使用 Helvetica，保留回导标记'));
     return {
       type, x, y, width, height, text, originalText: text, fontSize, lineHeight,
       fontFamily: fontFamily === 'hand' ? 5 : fontFamily === 'mono' ? 3 : 2,
@@ -70,9 +71,9 @@ export function prepareExport(drawings: Drawing[], nodes: Pick<CanvasNode, 'node
   checkSize(drawings.length);
   const issues = new Issues();
   const images = nodes.filter(node => node.nodeType === 'image' || node.nodeType === 'screenshot').length;
-  issues.add('跳过图片卡片', images);
-  issues.add('跳过资源、便签等任务卡片', nodes.length - images);
-  issues.add('跳过任务卡片连线', edgeCount);
+  issues.add(translate('跳过图片卡片'), images);
+  issues.add(translate('跳过资源、便签等任务卡片'), nodes.length - images);
+  issues.add(translate('跳过任务卡片连线'), edgeCount);
   const targets = new Map<string, Target>();
   const seen = new Set<string>();
   const elements = [];
@@ -80,7 +81,7 @@ export function prepareExport(drawings: Drawing[], nodes: Pick<CanvasNode, 'node
   let pointCount = 0;
   let textLength = 0;
   for (const drawing of drawings) {
-    if (seen.has(drawing.id)) throw new Error('画布含重复元素 ID，无法安全导出。');
+    if (seen.has(drawing.id)) throw new Error(translate('画布含重复元素 ID，无法安全导出。'));
     seen.add(drawing.id);
     if (drawing.type === 'path') pointCount += drawing.points.length;
     else if (drawing.type === 'line' || drawing.type === 'arrow') pointCount += 2;
@@ -90,7 +91,7 @@ export function prepareExport(drawings: Drawing[], nodes: Pick<CanvasNode, 'node
     const strokeWidth = drawing.type === 'text' ? 1 : drawing.strokeWidth ?? DEFAULT_SCENE_STROKE_WIDTH;
     const shape = geometry(drawing, issues);
     if (!shape || !literalColor(strokeColor) || !validSize(strokeWidth)) {
-      issues.add('跳过颜色、文字或尺寸无效的元素');
+      issues.add(translate('跳过颜色、文字或尺寸无效的元素'));
       continue;
     }
     const element = {
@@ -115,6 +116,6 @@ export function prepareExport(drawings: Drawing[], nodes: Pick<CanvasNode, 'node
     type: 'excalidraw', version: 2, source: 'https://github.com/r-b-cheng/workspace-plus',
     elements, appState: { viewBackgroundColor: '#ffffff' }, files: {},
   });
-  if (new Blob([json]).size > MAX_FILE_BYTES) throw new Error('导出文件超过 12 MB，请减少绘图内容。');
+  if (new Blob([json]).size > MAX_FILE_BYTES) throw new Error(translate('导出文件超过 12 MB，请减少绘图内容。'));
   return { json, count: elements.length, issues: issues.list() };
 }

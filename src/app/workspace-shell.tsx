@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useTranslation } from '@/lib/i18n';
 import { AddAppDialog } from '@/features/apps/components/add-app-dialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -33,6 +34,7 @@ function settingsCommandErrorMessage(error: unknown): string {
 }
 
 export function WorkspaceShell() {
+  const t = useTranslation();
   useQuickSwitchBridge();
   useWindowsChangedBridge();
   const workspaces = useWorkspaceStore((state) => state.workspaces);
@@ -302,7 +304,7 @@ export function WorkspaceShell() {
         )}
 
         {workspaceLoading && workspaces.length === 0 ? (
-          <p role="status" className="m-auto text-sm text-muted-foreground">正在加载工作区…</p>
+          <p role="status" className="m-auto text-sm text-muted-foreground">{t('正在加载工作区…')}</p>
         ) : !selectedWorkspace ? (
           <EmptyWorkspacesState onCreate={openCreateDialog} />
         ) : (
@@ -373,15 +375,15 @@ export function WorkspaceShell() {
           }}
         >
           <DialogHeader>
-            <DialogTitle>窗口已关闭</DialogTitle>
+            <DialogTitle>{t('窗口已关闭')}</DialogTitle>
             <DialogDescription>
               {appError === alternateWindowError
-                ? '所选窗口已关闭，可以切换到其他窗口。'
-                : '当前任务没有可用窗口，可以重新打开。'}
+                ? t('所选窗口已关闭，可以切换到其他窗口。')
+                : t('当前任务没有可用窗口，可以重新打开。')}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" onClick={clearAppError}>知道了</Button>
+            <Button type="button" onClick={clearAppError}>{t('知道了')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

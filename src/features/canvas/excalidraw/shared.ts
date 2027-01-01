@@ -1,12 +1,13 @@
+import { translate } from '@/lib/i18n';
 export type { CanvasArrowBinding as Anchor, CanvasSceneElement as Drawing } from '@/lib/types';
 export type Point = [number, number];
 
 export const MAX_FILE_BYTES = 12 * 1024 * 1024;
 
 export function checkSize(elementCount: number, pointCount = 0, textLength = 0) {
-  if (elementCount > 10000) throw new Error('单次最多支持 10,000 个元素。');
-  if (pointCount > 200000) throw new Error('单次最多支持 200,000 个路径点。');
-  if (textLength > 200000) throw new Error('单次最多支持 200,000 个文字字符。');
+  if (elementCount > 10000) throw new Error(translate('单次最多支持 10,000 个元素。'));
+  if (pointCount > 200000) throw new Error(translate('单次最多支持 200,000 个路径点。'));
+  if (textLength > 200000) throw new Error(translate('单次最多支持 200,000 个文字字符。'));
 }
 
 export function coordinate(value: unknown): value is number {

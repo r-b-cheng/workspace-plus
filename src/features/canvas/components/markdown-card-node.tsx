@@ -3,6 +3,7 @@ import { NodeResizer, type Node, type NodeProps } from '@xyflow/react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
+import { useTranslation } from '@/lib/i18n';
 import { CanvasNodeHandles } from '@/features/canvas/components/canvas-node-handles';
 import { MarkdownEditor } from '@/features/canvas/components/markdown-editor';
 import {
@@ -14,6 +15,7 @@ import { useCanvasStore } from '@/features/canvas/store/canvas-store';
 import { cn } from '@/lib/cn';
 
 export function MarkdownCardNode({ id, data, selected }: NodeProps<Node<CanvasFlowData>>) {
+  const t = useTranslation();
   const [editing, setEditing] = useState(false);
   const updateNodeFields = useCanvasStore((state) => state.updateNodeFields);
   const setMarkdownFontSize = useCanvasStore((state) => state.setMarkdownFontSize);
@@ -35,7 +37,7 @@ export function MarkdownCardNode({ id, data, selected }: NodeProps<Node<CanvasFl
           <div className="flex items-center gap-1">
             <select
               className="nodrag nowheel nopan rounded border-0 bg-transparent px-1 py-0.5 text-xs text-muted-foreground"
-              aria-label="字号"
+              aria-label={t('字号')}
               data-testid={`markdown-font-size-${id}`}
               value={fontSize}
               onPointerDown={(event) => event.stopPropagation()}
@@ -53,7 +55,7 @@ export function MarkdownCardNode({ id, data, selected }: NodeProps<Node<CanvasFl
               data-testid={`markdown-toggle-${id}`}
               onClick={() => setEditing((value) => !value)}
             >
-              {editing ? '预览' : '编辑'}
+              {editing ? t('预览') : t('编辑')}
             </button>
             {selected ? (
               <button
@@ -62,7 +64,7 @@ export function MarkdownCardNode({ id, data, selected }: NodeProps<Node<CanvasFl
                 data-testid={`delete-canvas-node-${id}`}
                 onClick={() => deleteNodes([id])}
               >
-                删除
+                {t('删除')}
               </button>
             ) : null}
           </div>
@@ -85,7 +87,7 @@ export function MarkdownCardNode({ id, data, selected }: NodeProps<Node<CanvasFl
               {data.contentMarkdown?.trim() ? (
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{data.contentMarkdown}</ReactMarkdown>
               ) : (
-                <p className="m-0 text-muted-foreground">双击编辑 Markdown</p>
+                <p className="m-0 text-muted-foreground">{t('双击编辑 Markdown')}</p>
               )}
             </div>
           )}

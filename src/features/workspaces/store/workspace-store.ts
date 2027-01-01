@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import { translate } from '@/lib/i18n';
 import { workspaceApi } from '@/features/api/workspace-api';
 import { AppApiError } from '@/features/api/tauri-client';
 import { userMessageForError } from '@/lib/errors';
@@ -48,7 +49,7 @@ function toCommandError(error: unknown): CommandError {
   if (error instanceof AppApiError) {
     return { code: error.code, message: userMessageForError(error) };
   }
-  return { code: 'Internal', message: '操作失败，请重试。' };
+  return { code: 'Internal', message: translate('操作失败，请重试。') };
 }
 
 export const initialWorkspaceStoreData: WorkspaceStoreData = {

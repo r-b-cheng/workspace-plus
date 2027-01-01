@@ -1,6 +1,7 @@
 import { useStore, type Viewport } from '@xyflow/react';
 import { useLayoutEffect, useRef, useState } from 'react';
 
+import { useTranslation } from '@/lib/i18n';
 import type { CanvasSceneTextElement } from '@/lib/types';
 import { drawingTextLayout } from '../drawing-text';
 
@@ -26,6 +27,7 @@ function editorAxis(origin: number, extent: number, minimum: number, available: 
 }
 
 export function DrawingTextEditor({ draft, viewport, color, onChange, onFinish }: TextEditorProps) {
+  const t = useTranslation();
   const input = useRef<HTMLTextAreaElement>(null);
   const returnFocus = useRef(false);
   const opening = useRef(true);
@@ -66,8 +68,8 @@ export function DrawingTextEditor({ draft, viewport, color, onChange, onFinish }
       ref={input}
       data-testid="canvas-drawing-text-input"
       className="canvas-drawing-text-input nodrag nopan nowheel"
-      aria-label="编辑绘图文字"
-      title="Enter 换行，Esc 完成编辑"
+      aria-label={t('编辑绘图文字')}
+      title={t('Enter 换行，Esc 完成编辑')}
       wrap="off"
       defaultValue={element.text}
       style={{

@@ -1,6 +1,7 @@
 import { FileDown, FileUp, FolderOpen } from 'lucide-react';
 import { useRef, useState, type KeyboardEventHandler } from 'react';
 
+import { useLanguage, useTranslation } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { saveExcalidrawFile } from '@/features/api/excalidraw-api';
@@ -25,24 +26,26 @@ type Props = {
 
 // Keyed by the active, editable workspace so a pending read cannot target another task.
 export function ExcalidrawFiles({ workspaceId, open, onToggle, onClose, onMenuKey, onImported }: Props) {
+  const t = useTranslation();
+  const language = useLanguage();
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
 
   function fail(error: unknown) {
-    const message = error instanceof Error ? error.message : '文件操作失败，请重试。';
+    const message = error instanceof Error ? error.message : t('文件操作失败，请重试。');
     setPreview({ action: '文件', count: 0, issues: [], error: message });
   }
 
   function read(file: File) {
     if (file.size > MAX_FILE_BYTES) {
-      fail(new Error('请选择 12 MB 以内的文件。'));
+      fail(new Error(t('请选择 12 MB 以内的文件。')));
       return;
     }
     setBusy(true);
     const reader = new FileReader();
-    reader.onerror = () => fail(new Error('读取文件失败，请检查权限。'));
+    reader.onerror = () => fail(new Error(t('读取文件失败，请检查权限。')));
     reader.onloadend = () => setBusy(false);
     reader.onload = () => {
       try {
@@ -50,7 +53,7 @@ export function ExcalidrawFiles({ workspaceId, open, onToggle, onClose, onMenuKe
         const result = prepareImport(text);
         setPreview({ action: '导入', ...result, count: result.elements.length });
       } catch (error) {
-        fail(error instanceof TypeError ? new Error('文件需要使用 UTF-8 编码。') : error);
+        fail(error instanceof TypeError ? new Error(t('文件需要使用 UTF-8 编码。')) : error);
       }
     };
     reader.readAsArrayBuffer(file);
@@ -76,7 +79,7 @@ export function ExcalidrawFiles({ workspaceId, open, onToggle, onClose, onMenuKe
       const ids = new Set(state.scene.elements.map(element => element.id));
       for (const element of preview.elements) {
         if (ids.has(element.id)) {
-          fail(new Error('新增对象 ID 冲突，请重新导入。'));
+          fail(new Error(t('新增对象 ID 冲突，请重新导入。')));
           return;
         }
         ids.add(element.id);
@@ -103,8 +106,8 @@ export function ExcalidrawFiles({ workspaceId, open, onToggle, onClose, onMenuKe
         ref={button}
         type="button"
         disabled={!workspaceId || busy}
-        aria-label="文件"
-        title="Excalidraw 文件"
+        aria-label={t('文件')}
+        title={t('Excalidraw 文件')}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={onToggle}
@@ -114,7 +117,7 @@ export function ExcalidrawFiles({ workspaceId, open, onToggle, onClose, onMenuKe
       <input
         hidden
         ref={input}
-        aria-label="选择 Excalidraw 文件"
+        aria-label={t('选择 Excalidraw 文件')}
         type="file"
         accept=".excalidraw"
         onChange={event => {
@@ -124,13 +127,13 @@ export function ExcalidrawFiles({ workspaceId, open, onToggle, onClose, onMenuKe
         }}
       />
       {open && (
-        <div className="studio-menu studio-glass" role="menu" aria-label="文件" onKeyDown={onMenuKey} onClick={onClose}>
-          <span>Excalidraw · 绘图层</span>
+        <div className="studio-menu studio-glass" role="menu" aria-label={t('文件')} onKeyDown={onMenuKey} onClick={onClose}>
+          <span>{t('Excalidraw · 绘图层')}</span>
           <button type="button" role="menuitem" onClick={() => input.current?.click()}>
-            <FileUp />导入 .excalidraw
+            <FileUp />{t('导入 .excalidraw')}
           </button>
           <button type="button" role="menuitem" onClick={exportDrawing}>
-            <FileDown />导出 .excalidraw
+            <FileDown />{t('导出 .excalidraw')}
           </button>
         </div>
       )}
@@ -140,12 +143,12 @@ export function ExcalidrawFiles({ workspaceId, open, onToggle, onClose, onMenuKe
             event.preventDefault();
             button.current?.focus();
           }}>
-            <DialogTitle>Excalidraw {preview.action}</DialogTitle>
+            <DialogTitle>Excalidraw {t(preview.action)}</DialogTitle>
             <DialogDescription>
               {preview.action === '文件' ? preview.error :
-                !preview.count ? `没有可${preview.action}的绘图对象。` :
-                preview.action === '导入' ? `向当前任务新增 ${preview.count} 个绘图对象，保留已有内容。` :
-                `将当前绘图层的 ${preview.count} 个对象保存到本地文件。`}
+                !preview.count ? t('没有可{value}的绘图对象。', t(preview.action)) :
+                preview.action === '导入' ? t('向当前任务新增 {value} 个绘图对象，保留已有内容。', preview.count) :
+                t('将当前绘图层的 {value} 个对象保存到本地文件。', preview.count)}
             </DialogDescription>
             {preview.issues.length > 0 && (
               <ul className="max-h-[45vh] list-disc space-y-1 overflow-auto pl-5 text-sm">
@@ -154,11 +157,13 @@ export function ExcalidrawFiles({ workspaceId, open, onToggle, onClose, onMenuKe
             )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setPreview(null)}>
-                {preview.count ? '取消' : '知道了'}
+                {preview.count ? t('取消') : t('知道了')}
               </Button>
               {preview.count > 0 && (
                 <Button type="button" onClick={confirm}>
-                  {preview.issues.length ? '接受限制并' : '确认'}{preview.action}
+                  {language === 'zh-CN'
+                    ? (preview.issues.length ? '接受限制并' : '确认') + preview.action
+                    : preview.issues.length ? t('接受限制并') : t(preview.action)}
                 </Button>
               )}
             </DialogFooter>

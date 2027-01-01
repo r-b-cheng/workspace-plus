@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react';
 
+import { useTranslation } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { EMBED_PREVIEW_ACTION, EXIT_EMBED_PREVIEW_LABEL } from '@/features/windows/embed-copy';
 import { canPreviewWorkspaceApp, workspaceAppStatusLabel } from '@/features/windows/window-status';
@@ -23,6 +24,7 @@ export function WorkspaceAppTabs({
   onPreview,
   onExitPreview,
 }: WorkspaceAppTabsProps) {
+  const t = useTranslation();
   return (
     <nav className="flex min-w-0 max-w-full shrink-0 flex-wrap gap-3">
       {apps.map((app) => {
@@ -79,7 +81,7 @@ export function WorkspaceAppTabs({
                 onPreview?.(app);
               }}
             >
-              {previewing ? EXIT_EMBED_PREVIEW_LABEL : EMBED_PREVIEW_ACTION}
+              {t(previewing ? EXIT_EMBED_PREVIEW_LABEL : EMBED_PREVIEW_ACTION)}
             </Button>
           </div>
         );
@@ -88,7 +90,7 @@ export function WorkspaceAppTabs({
         variant="secondary"
         size="icon"
         className="rounded-lg border border-input bg-[#f9fbfe]"
-        aria-label="添加软件"
+        aria-label={t('添加软件')}
         data-testid="workspace-app-tab-add"
         onClick={onAddApp}
       >

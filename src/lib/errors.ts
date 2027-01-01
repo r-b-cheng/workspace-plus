@@ -1,3 +1,4 @@
+import { translate, type Message } from '@/lib/i18n';
 import type { CommandError } from '@/lib/types';
 
 export const ERROR_CODES = {
@@ -16,7 +17,7 @@ export const ERROR_CODES = {
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
-const ERROR_COPY: Record<string, string> = {
+const ERROR_COPY: Record<string, Message> = {
   [ERROR_CODES.NOT_FOUND]: '未找到该工作区或软件。',
   [ERROR_CODES.WINDOW_CLOSED]: '窗口已关闭，可以重新打开。',
   [ERROR_CODES.INVALID_TARGET]: '路径无效或目标不存在。',
@@ -33,12 +34,12 @@ const ERROR_COPY: Record<string, string> = {
 export function userMessageForError(error: CommandError): string {
   const mapped = ERROR_COPY[error.code];
   if (mapped) {
-    return mapped;
+    return translate(mapped);
   }
   if (error.message.trim()) {
     return error.message;
   }
-  return ERROR_COPY[ERROR_CODES.INTERNAL];
+  return translate(ERROR_COPY[ERROR_CODES.INTERNAL]);
 }
 
 export function isWindowClosedError(error: Pick<CommandError, 'code'>): boolean {

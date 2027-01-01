@@ -1,3 +1,5 @@
+import type { Message } from '@/lib/i18n';
+
 export type QuickSwitchAction = 'focus' | 'reopen' | 'addAndLaunch';
 
 export type QuickSwitchResult = {
@@ -5,12 +7,12 @@ export type QuickSwitchResult = {
   title: string;
   subtitle?: string;
   action: QuickSwitchAction;
-  actionLabel: string;
+  actionLabel: Message;
   workspaceAppId?: string;
   installedAppId?: string;
 };
 
-export const QUICK_SWITCH_ACTION_LABELS: Record<QuickSwitchAction, string> = {
+export const QUICK_SWITCH_ACTION_LABELS: Record<QuickSwitchAction, Message> = {
   focus: '切换窗口',
   reopen: '重新打开',
   addAndLaunch: '添加并打开',

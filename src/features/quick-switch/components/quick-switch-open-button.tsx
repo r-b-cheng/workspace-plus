@@ -1,7 +1,9 @@
+import { useTranslation } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { useQuickSwitchStore } from '@/features/quick-switch/store/quick-switch-store';
 
 export function QuickSwitchOpenButton() {
+  const t = useTranslation();
   const openPanel = useQuickSwitchStore((state) => state.openPanel);
 
   return (
@@ -12,7 +14,7 @@ export function QuickSwitchOpenButton() {
       data-testid="quick-switch-open-button"
       onClick={openPanel}
     >
-      快速切换
+      {t('快速切换')}
     </Button>
   );
 }

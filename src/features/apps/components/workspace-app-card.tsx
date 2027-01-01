@@ -1,3 +1,4 @@
+import { useTranslation } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { useWorkspaceAppStore } from '@/features/apps/store/workspace-app-store';
 import {
@@ -32,6 +33,7 @@ export function WorkspaceAppCard({
   onReopen,
   onRemove,
 }: WorkspaceAppCardProps) {
+  const t = useTranslation();
   const showReopen = canReopenWorkspaceApp(app.status);
   const windows = useWorkspaceAppStore(
     (state) => state.windowsByWorkspaceAppId[app.id] ?? EMPTY_WINDOWS,
@@ -81,7 +83,7 @@ export function WorkspaceAppCard({
           </span>
           {app.status === 'closed' ? (
             <span className="min-w-0 truncate text-sm text-destructive" data-testid="window-closed-hint">
-              {WINDOW_CLOSED_HINT}
+              {t(WINDOW_CLOSED_HINT)}
             </span>
           ) : app.errorMessage ? (
             <span className="min-w-0 break-words text-sm text-destructive">{app.errorMessage}</span>
@@ -100,7 +102,7 @@ export function WorkspaceAppCard({
               disabled={pending}
               onClick={() => onActivate(app)}
             >
-              切换窗口
+              {t('切换窗口')}
             </Button>
           ) : null}
           <Button
@@ -110,7 +112,7 @@ export function WorkspaceAppCard({
             disabled={pending}
             onClick={() => void toggleWorkspaceAppWindows(app.id)}
           >
-            窗口列表
+            {t('窗口列表')}
           </Button>
           {showReopen ? (
             <Button
@@ -120,27 +122,27 @@ export function WorkspaceAppCard({
               disabled={pending || app.status === 'launching'}
               onClick={() => onReopen(app)}
             >
-              {app.status === 'launching' ? '启动中…' : '重新打开'}
+              {app.status === 'launching' ? t('启动中…') : t('重新打开')}
             </Button>
           ) : null}
           <Button
             variant="ghost"
             className={cn(actionClassName, 'text-muted-foreground')}
             data-testid={`workspace-app-remove-button-${app.id}`}
-            title={REMOVE_WORKSPACE_APP_COPY}
+            title={t(REMOVE_WORKSPACE_APP_COPY)}
             disabled={pending}
             onClick={() => onRemove(app)}
           >
-            移出工作区
+            {t('移出工作区')}
           </Button>
         </div>
       </div>
       {windowsExpanded ? (
         <ul className="mt-3 grid min-w-0 gap-1" data-testid="workspace-app-windows">
           {windowsLoading && runningWindows.length === 0 ? (
-            <li className="text-sm text-muted-foreground">正在加载窗口…</li>
+            <li className="text-sm text-muted-foreground">{t('正在加载窗口…')}</li>
           ) : runningWindows.length === 0 ? (
-            <li className="text-sm text-muted-foreground">没有打开的窗口</li>
+            <li className="text-sm text-muted-foreground">{t('没有打开的窗口')}</li>
           ) : (
             runningWindows.map((item) => (
               <li key={item.id} className="min-w-0">
@@ -152,7 +154,7 @@ export function WorkspaceAppCard({
                   disabled={pending}
                   onClick={() => void focusNativeWindow(item.id, app.id)}
                 >
-                  <span className="min-w-0 truncate">{item.title || '未命名窗口'}</span>
+                  <span className="min-w-0 truncate">{item.title || t('未命名窗口')}</span>
                   <span className="shrink-0 text-muted-foreground">{workspaceAppWindowStatusLabel(item.status)}</span>
                 </button>
               </li>
