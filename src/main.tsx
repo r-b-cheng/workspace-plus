@@ -4,23 +4,19 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { WorkspaceShell } from './app/workspace-shell';
-import { flushCanvasBeforeClose } from './features/canvas/store/canvas-store';
+import { beginExit, cancelExit, saveBeforeExit } from './app/exit';
 import './styles/app.css';
 
 if ('__TAURI_INTERNALS__' in window) {
   void import('@tauri-apps/api/window').then(({ getCurrentWindow }) => {
-    let closing = false;
     return getCurrentWindow().onCloseRequested(async (event) => {
-      if (closing) {
+      if (!beginExit()) {
         event.preventDefault();
         return;
       }
-      closing = true;
-      // Commit the in-place drawing editor before reading the store.
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      if (!await flushCanvasBeforeClose()) {
+      if (!await saveBeforeExit()) {
         event.preventDefault();
-        closing = false;
+        cancelExit();
         await getCurrentWindow().show();
         await getCurrentWindow().setFocus();
       }

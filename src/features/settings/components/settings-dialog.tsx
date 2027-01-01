@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { UpdateSettings } from '@/features/updates/app-updates';
 import type { AppSettings, ShortcutRegistrationStatus } from '@/lib/types';
 
 const STATUS_COPY: Record<ShortcutRegistrationStatus, Message> = {
@@ -135,6 +136,7 @@ export function SettingsDialog({
               {lastError}
             </p>
           ) : null}
+          <UpdateSettings pendingChanges={submitting || shortcut !== (settings?.quickSwitchShortcut ?? 'Control+KeyO')} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {t('取消')}

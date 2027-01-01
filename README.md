@@ -10,7 +10,7 @@
   <p>Instead of trying to be an all-in-one app, Workspace Plus lets you build custom workspaces that connect the apps you already use—so you can manage multiple workspaces and stay in flow across tasks. You can sketch, organize notes, and draft ideas freely on an infinite canvas, keeping every tool and thought right where you need them.</p>
 
   <p>
-    <a href="https://github.com/r-b-cheng/workspace-plus/releases/download/v1.0.1/Workspace-Plus-v1.0.1-macOS-universal.dmg"><strong>Download for macOS</strong></a>
+    <a href="https://github.com/r-b-cheng/workspace-plus/releases/download/v1.1.0/Workspace-Plus-v1.1.0-macOS-universal.dmg"><strong>Download for macOS</strong></a>
     &nbsp;·&nbsp;
     <a href="#demo">Watch the demo</a>
     &nbsp;·&nbsp;
@@ -53,6 +53,8 @@ Download the [latest macOS release](https://github.com/r-b-cheng/workspace-plus/
 1. Open the DMG and drag Workspace Plus into Applications.
 2. Launch Workspace Plus. If macOS blocks the first launch, review the app in **System Settings → Privacy & Security**. The current release is ad hoc signed and is not Apple-notarized.
 3. To switch between external app windows, grant Workspace Plus permission in **System Settings → Privacy & Security → Accessibility**.
+
+If you use v1.0.x, quit Workspace Plus and replace it in Applications with the new version. Starting with v1.1.0, Workspace Plus checks for updates on launch and periodically while running. You can also check in Settings. When you choose to update, the app downloads and verifies the signed update before installing it and restarting.
 
 ## Development
 

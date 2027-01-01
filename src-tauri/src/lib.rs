@@ -2,9 +2,9 @@ pub mod commands;
 pub mod domain;
 pub mod errors;
 #[cfg(target_os = "macos")]
-mod menu_search;
-#[cfg(target_os = "macos")]
 mod macos_quit;
+#[cfg(target_os = "macos")]
+mod menu_search;
 pub mod platform;
 pub mod services;
 pub mod storage;
@@ -38,7 +38,17 @@ pub fn run() {
         )
         .setup(|app| {
             #[cfg(target_os = "macos")]
-            macos_quit::install(app.handle())?;
+            {
+                // Only a packaged .app is a valid target for a bundle replacement.
+                let bundled = tauri::process::current_binary(&app.env())
+                    .is_ok_and(|path| path.parent().is_some_and(|p| p.ends_with("Contents/MacOS")));
+                if bundled && app.config().plugins.0.contains_key("updater") {
+                    app.handle()
+                        .plugin(tauri_plugin_updater::Builder::new().build())?;
+                    app.handle().plugin(tauri_plugin_process::init())?;
+                }
+                macos_quit::install(app.handle())?;
+            }
             let app_data = app.path().app_data_dir().map_err(|err| err.to_string())?;
             let service = AppService::open(app_data, crate::platform::default_adapter())
                 .map_err(|err| err.to_string())?;
