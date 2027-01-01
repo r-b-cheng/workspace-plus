@@ -26,7 +26,7 @@
 
 ## Demo
 
-[Watch Workspace Plus in action](./assets/workspace-plus.mp4) · [Download video (MP4)](https://raw.githubusercontent.com/r-b-cheng/workspace-plus/main/assets/workspace-plus.mp4)
+https://github.com/user-attachments/assets/8217f9fd-828f-4a2f-8c49-02f99933c699
 
 ## Features
 
