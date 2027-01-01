@@ -685,7 +685,6 @@ impl AppService {
                     &workspace_id,
                     Some(target.native_window_id.as_str()),
                 )
-                .map_err(|_| err.into())
             }
             Err(err) if err.code.as_str() == "FocusDenied" => {
                 let mut conn = self.lock_db()?;

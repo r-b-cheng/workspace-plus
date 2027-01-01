@@ -31,7 +31,10 @@ const ERROR_COPY: Record<string, Message> = {
   [ERROR_CODES.INTERNAL]: '操作失败，请重试。',
 };
 
-export function userMessageForError(error: CommandError): string {
+export function userMessageForError(error: CommandError & { details?: unknown }): string {
+  if (error.code === ERROR_CODES.FOCUS_DENIED && error.details === 'accessibilityRequired') {
+    return translate('请在系统设置 → 隐私与安全性 → 辅助功能中允许 Workspace Plus 将窗口置前。');
+  }
   const mapped = ERROR_COPY[error.code];
   if (mapped) {
     return translate(mapped);

@@ -454,11 +454,9 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       return focused;
     } catch (error) {
       const appError = toCommandError(error);
-      const status =
-        appError.code === ERROR_CODES.FOCUS_DENIED
-          ? 'running'
-          : statusFromErrorCode(appError.code);
-      const workspaceApps = get().workspaceApps.map((app) =>
+      // A failed desktop query leaves the binding intact. Retry focus on the next click.
+      const status = appError.code === ERROR_CODES.WINDOW_CLOSED ? 'closed' : 'running';
+      const workspaceApps = get().workspaceApps.map<WorkspaceApp>((app) =>
         app.id === workspaceAppId
           ? {
               ...app,
@@ -672,15 +670,11 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       try {
         const windows = await windowApi.listWorkspaceAppWindows({ workspaceAppId });
         const hasRunning = windows.some((item) => item.status === 'running');
-        const workspaceApps = get().workspaceApps.map((app) =>
+        const workspaceApps = get().workspaceApps.map<WorkspaceApp>((app) =>
           app.id === workspaceAppId
             ? {
                 ...app,
-                status: hasRunning
-                  ? app.status
-                  : appError.code === ERROR_CODES.FOCUS_DENIED
-                    ? 'running'
-                    : statusFromErrorCode(appError.code),
+                status: !hasRunning && appError.code === ERROR_CODES.WINDOW_CLOSED ? 'closed' : app.status,
                 errorMessage: appError.message,
               }
             : app,

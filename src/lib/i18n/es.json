@@ -267,7 +267,7 @@
   "配置快速切换快捷键。默认候选是 Ctrl+O，可以改成其他组合。": "Elige un atajo para el cambio rápido. Por defecto es Ctrl+O.",
   "快速切换快捷键": "Atajo de cambio rápido",
   "注册状态：": "Estado: ",
-  "在 macOS 上，把窗口切到前面需要辅助功能权限。到系统设置 → 隐私与安全性 → 辅助功能里勾选本应用。没勾选时不会假装切换成功。": "En macOS, permite que Workspace Plus traiga ventanas al frente en Ajustes del Sistema → Privacidad y seguridad → Accesibilidad.",
+  "请在系统设置 → 隐私与安全性 → 辅助功能中允许 Workspace Plus 将窗口置前。": "En macOS, permite que Workspace Plus traiga ventanas al frente en Ajustes del Sistema → Privacidad y seguridad → Accesibilidad.",
   "保存": "Guardar",
   "正在放入窗口…": "Insertando ventana…",
   "在本窗口预览": "Ver en esta ventana",

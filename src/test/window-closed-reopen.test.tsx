@@ -69,6 +69,24 @@ describe('窗口关闭提示与重开', () => {
     vi.mocked(appApi.launchWorkspaceApp).mockReset();
   });
 
+  it('保留聚焦失败的窗口，提示权限并允许重试', async () => {
+    const running = mockWorkspaceApp({ status: 'running' });
+    useWorkspaceAppStore.setState({ currentWorkspaceId: running.workspaceId, workspaceApps: [running] });
+    vi.mocked(appApi.focusWorkspaceApp)
+      .mockRejectedValueOnce(new AppApiError('FocusDenied', 'permission', 'accessibilityRequired'))
+      .mockRejectedValueOnce(new AppApiError('Internal', 'desktop query failed'))
+      .mockResolvedValueOnce(running);
+    const store = useWorkspaceAppStore.getState;
+    await store().activateWorkspaceApp(running);
+    expect(store().appError?.message).toContain('辅助功能');
+    await store().activateWorkspaceApp(store().workspaceApps[0]);
+    expect(store().workspaceApps[0].status).toBe('running');
+    await store().activateWorkspaceApp(store().workspaceApps[0]);
+    expect(store().appError).toBeNull();
+    expect(appApi.focusWorkspaceApp).toHaveBeenCalledTimes(3);
+    expect(appApi.launchWorkspaceApp).not.toHaveBeenCalled();
+  });
+
   it('点击运行中的窗口时成功聚焦，不显示关闭弹窗', async () => {
     const user = userEvent.setup();
     vi.mocked(appApi.focusWorkspaceApp).mockResolvedValue(mockWorkspaceApp({ status: 'running' }));
