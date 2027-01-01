@@ -27,6 +27,7 @@ pub struct MockPlatformAdapter {
     next_pid: AtomicU32,
     omit_window_on_next_launch: AtomicBool,
     fail_next_list: AtomicBool,
+    deny_next_focus: AtomicBool,
     list_windows_calls: AtomicU32,
 }
 
@@ -37,6 +38,7 @@ impl MockPlatformAdapter {
             next_pid: AtomicU32::new(10_000),
             omit_window_on_next_launch: AtomicBool::new(false),
             fail_next_list: AtomicBool::new(false),
+            deny_next_focus: AtomicBool::new(false),
             list_windows_calls: AtomicU32::new(0),
         }
     }
@@ -70,6 +72,10 @@ impl MockPlatformAdapter {
 
     pub fn fail_next_window_query(&self) {
         self.fail_next_list.store(true, Ordering::Relaxed);
+    }
+
+    pub fn deny_next_focus(&self) {
+        self.deny_next_focus.store(true, Ordering::Relaxed);
     }
 
     /// Opens a synthetic window without going through launch. Used to test rediscovery.
@@ -282,6 +288,9 @@ impl PlatformAdapter for MockPlatformAdapter {
     }
 
     fn focus_window(&self, request: &FocusWindowRequest) -> Result<FocusWindowResult, PlatformError> {
+        if self.deny_next_focus.swap(false, Ordering::Relaxed) {
+            return Err(PlatformError::focus_denied("permission denied"));
+        }
         let windows = self
             .windows
             .lock()

@@ -927,6 +927,21 @@ fn same_app_can_bind_two_windows_and_close_one() {
     assert!(!json.contains("external_window_id"));
     assert!(json.contains("workspaceAppId"));
 
+    let inbox = running.iter().find(|row| row.title.contains("Inbox")).unwrap();
+    env.adapter.deny_next_focus();
+    let denied = env.service.focus_native_window(&inbox.id).unwrap_err();
+    assert_eq!(denied.code, "FocusDenied");
+    env.adapter.deny_next_focus();
+    let denied = env.service.focus_workspace_app(&launched.id).unwrap_err();
+    assert_eq!(denied.code, "FocusDenied");
+    let after_denial = env.service.list_workspace_app_windows(&launched.id).unwrap();
+    for row in &listed {
+        let current = after_denial.iter().find(|item| item.id == row.id).unwrap();
+        assert_eq!(current.last_focused_at, row.last_focused_at);
+    }
+    let focused = env.service.focus_workspace_app(&launched.id).unwrap();
+    assert_eq!(focused.native_window_id, launched.native_window_id);
+
     env.adapter.close_window(&first_external);
     let after_close = env
         .service

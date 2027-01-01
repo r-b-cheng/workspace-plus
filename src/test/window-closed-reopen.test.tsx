@@ -69,6 +69,31 @@ describe('窗口关闭提示与重开', () => {
     vi.mocked(appApi.launchWorkspaceApp).mockReset();
   });
 
+  it('关闭和重开后刷新展开的窗口列表，忽略旧查询', async () => {
+    const app = mockWorkspaceApp({ status: 'running' });
+    const reopened = mockWorkspaceAppWindow({ id: 'new-window' });
+    const store = useWorkspaceAppStore.getState;
+    useWorkspaceAppStore.setState({
+      currentWorkspaceId: app.workspaceId,
+      workspaceAppsReadyForWorkspaceId: app.workspaceId,
+      workspaceApps: [app],
+    });
+    let resolveOld!: (rows: typeof reopened[]) => void;
+    vi.mocked(windowApi.listWorkspaceAppWindows)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([reopened]);
+    const first = store().toggleWorkspaceAppWindows(app.id);
+    vi.mocked(appApi.focusWorkspaceApp).mockRejectedValueOnce(new AppApiError('WindowClosed', 'gone'));
+    await store().focusWorkspaceApp(app.id);
+    expect(store().windowsByWorkspaceAppId[app.id]).toEqual([]);
+    vi.mocked(appApi.launchWorkspaceApp).mockResolvedValueOnce(app);
+    await store().reopenWorkspaceApp(app);
+    resolveOld([mockWorkspaceAppWindow()]);
+    await first;
+    expect(store().windowsByWorkspaceAppId[app.id]).toEqual([reopened]);
+  });
+
   it('保留聚焦失败的窗口，提示权限并允许重试', async () => {
     const running = mockWorkspaceApp({ status: 'running' });
     useWorkspaceAppStore.setState({ currentWorkspaceId: running.workspaceId, workspaceApps: [running] });

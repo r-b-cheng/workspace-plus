@@ -136,6 +136,7 @@ let workspaceAppsRequestSeq = 0;
 let launchedDuringWorkspaceAppsLoad: WorkspaceApp[] = [];
 let activeWorkspaceAppsListRequestSeq: number | null = null;
 let installedAppsRequestSeq = 0;
+const windowRequests = new Map<string, symbol>();
 let activeScan: Promise<AppScanFolder[]> | undefined;
 let embedPreviewSeq = 0;
 
@@ -399,6 +400,9 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       if (stillCurrent && !loadingCurrent && get().workspaceAppsReadyForWorkspaceId !== workspaceId) {
         await get().reloadWorkspaceAppsIfCurrent(workspaceId);
       }
+      if (get().currentWorkspaceId === workspaceId && get().expandedWorkspaceAppIds.includes(launched.id)) {
+        await get().loadWorkspaceAppWindows(launched.id);
+      }
       return launched;
     } catch (error) {
       const appError = toCommandError(error);
@@ -475,6 +479,9 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
           ? { ...get().workspaceAppsByWorkspaceId, [workspaceId]: workspaceApps }
           : get().workspaceAppsByWorkspaceId,
       });
+      if (status === 'closed' && get().expandedWorkspaceAppIds.includes(workspaceAppId)) {
+        await get().loadWorkspaceAppWindows(workspaceAppId);
+      }
       return null;
     }
   },
@@ -600,11 +607,14 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
   },
 
   async loadWorkspaceAppWindows(workspaceAppId) {
+    const request = Symbol();
+    windowRequests.set(workspaceAppId, request);
     set({
       windowsLoadingIds: uniqueIds(get().windowsLoadingIds, workspaceAppId),
     });
     try {
       const windows = await windowApi.listWorkspaceAppWindows({ workspaceAppId });
+      if (windowRequests.get(workspaceAppId) !== request) return;
       set({
         windowsByWorkspaceAppId: {
           ...get().windowsByWorkspaceAppId,
@@ -613,10 +623,13 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
         windowsLoadingIds: withoutId(get().windowsLoadingIds, workspaceAppId),
       });
     } catch (error) {
+      if (windowRequests.get(workspaceAppId) !== request) return;
       set({
         windowsLoadingIds: withoutId(get().windowsLoadingIds, workspaceAppId),
         appError: toCommandError(error),
       });
+    } finally {
+      if (windowRequests.get(workspaceAppId) === request) windowRequests.delete(workspaceAppId);
     }
   },
 
@@ -886,6 +899,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
   },
 
   reset() {
+    windowRequests.clear();
     workspaceAppsRequestSeq += 1;
     launchedDuringWorkspaceAppsLoad = [];
     activeWorkspaceAppsListRequestSeq = null;

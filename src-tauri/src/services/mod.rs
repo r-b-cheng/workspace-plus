@@ -684,14 +684,6 @@ impl AppService {
                 &workspace_id,
                 Some(target.native_window_id.as_str()),
             ),
-            Err(err) if err.code.as_str() == "FocusDenied" => {
-                let mut conn = self.lock_db()?;
-                let tx = conn.transaction()?;
-                let now = now_utc();
-                bind_discovered_window(&tx, &workspace_id, workspace_app_id, &target, &now)?;
-                tx.commit()?;
-                Err(err.into())
-            }
             Err(err) => Err(err.into()),
         }
     }
@@ -977,21 +969,6 @@ impl AppService {
                         )?;
                     }
                 }
-                tx.commit()?;
-                Err(err.into())
-            }
-            Err(err) if err.code.as_str() == "FocusDenied" => {
-                let mut conn = self.lock_db()?;
-                let tx = conn.transaction()?;
-                let now = now_utc();
-                storage::native_window_touch_focus(&tx, &row.id, &now)?;
-                storage::workspace_app_bind_window(
-                    &tx,
-                    &workspace_app_id,
-                    &row.id,
-                    "running",
-                    &now,
-                )?;
                 tx.commit()?;
                 Err(err.into())
             }
