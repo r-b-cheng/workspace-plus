@@ -4,6 +4,39 @@ import { expect, test } from '@playwright/test';
 
 import { createWorkspace, imageNodes, markdownNodes, openMockApp, TINY_PNG_BASE64, waitForSaveState } from './helpers';
 
+test('Markdown 编辑保留数字，预览显示嵌套列表并限制长内容宽度', async ({ page }) => {
+  await openMockApp(page);
+  await createWorkspace(page, '白板工作区');
+  await page.getByTestId('create-markdown-card-button').click();
+  const card = markdownNodes(page);
+  await card.locator('select').selectOption('24');
+  await card.locator('[data-testid^="markdown-toggle-"]').click();
+  const editor = card.locator('.cm-content');
+  await editor.pressSequentially('12345678');
+  await expect(editor).toHaveText('12345678');
+  await expect(page.getByTestId('canvas-tool-select')).toHaveAttribute('aria-pressed', 'true');
+
+  const long = 'word'.repeat(40);
+  await editor.fill([
+    '- item', '  - nested', '    1. numbered', '- [x] done', '',
+    long, '', '    ' + long, '', '| a | b | c | d |', '| - | - | - | - |', '| ' + long + ' | b | c | d |',
+  ].join('\n'));
+  await editor.press('Escape');
+  const preview = card.locator('.canvas-markdown-preview');
+  await expect(preview.locator(':scope > ul > li').first()).toHaveCSS('list-style-type', 'disc');
+  await expect(preview.locator('ul ul > li')).toHaveCSS('list-style-type', 'circle');
+  await expect(preview.locator('ol > li')).toHaveCSS('list-style-type', 'decimal');
+  await expect(preview.locator('.task-list-item')).toHaveCSS('list-style-type', 'none');
+  await expect(preview.getByRole('checkbox')).toBeChecked();
+  await expect(preview.locator('table')).toBeVisible();
+  await expect(preview.locator('pre')).toHaveCSS('overflow-x', 'auto');
+  expect(await preview.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await preview.hover();
+  await page.mouse.wheel(0, 120);
+  await expect.poll(() => preview.evaluate(node => node.parentElement!.scrollTop)).toBeGreaterThan(0);
+  await expect(page.locator('.studio-zoom span')).toHaveText('100%');
+});
+
 test('白板可以新建 Markdown，并走得到图片资源路径', async ({ page }) => {
   await openMockApp(page);
   await createWorkspace(page, '白板工作区');
