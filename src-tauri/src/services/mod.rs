@@ -562,10 +562,8 @@ impl AppService {
         );
         hint.exclude_window_ids = exclude_window_ids;
 
-        let windows = match self.adapter.list_windows(&self.desktop_request()?) {
-            Ok(windows) => windows,
-            Err(_) => Vec::new(),
-        };
+        // A transient desktop query failure must not close the current binding.
+        let windows = self.adapter.list_windows(&self.desktop_request()?)?;
         let target = pick_focus_window(&windows, &hint);
 
         let Some(target) = target else {
@@ -592,7 +590,6 @@ impl AppService {
                     &workspace_id,
                     Some(target.native_window_id.as_str()),
                 )
-                .map_err(|_| err.into())
             }
             Err(err) if err.code.as_str() == "FocusDenied" => {
                 let mut conn = self.lock_db()?;

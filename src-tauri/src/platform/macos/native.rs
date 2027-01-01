@@ -22,8 +22,10 @@ const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 const K_CF_NUMBER_SINT32_TYPE: c_int = 3;
 const K_CF_NUMBER_SINT64_TYPE: c_int = 4;
 const K_CG_WINDOW_LIST_OPTION_ALL: u32 = 0;
+const K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW: u32 = 1 << 3;
 const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
 const K_AX_ERROR_SUCCESS: i32 = 0;
+const K_AX_ERROR_CANNOT_COMPLETE: i32 = -25204;
 const K_AX_ERROR_API_DISABLED: i32 = -25211;
 const PROC_ALL_PIDS: u32 = 1;
 const PROC_PIDPATHINFO_MAXSIZE: usize = 4096;
@@ -269,13 +271,7 @@ pub fn list_windows_including_bound(bound: &HashSet<String>) -> Result<Vec<Platf
     Ok(windows)
 }
 
-fn describe_window(
-    dict: CfTypeRef,
-    self_pid: u32,
-    bound: &HashSet<String>,
-    path_cache: &mut std::collections::HashMap<u32, Option<String>>,
-    appkit_path: impl FnOnce(u32) -> Option<String>,
-) -> Option<PlatformWindow> {
+fn window_key(dict: CfTypeRef, self_pid: u32) -> Option<MacosWindowKey> {
     let layer = dict_i64(dict, "kCGWindowLayer").unwrap_or(-1);
     if layer != 0 {
         return None;
@@ -288,19 +284,38 @@ fn describe_window(
     if window_number == 0 {
         return None;
     }
-    let native_window_id = encode_macos_window_id(pid, window_number);
-    let title = dict_string(dict, "kCGWindowName")
-        .filter(|title| !title.trim().is_empty())
-        .or_else(|| {
-            // macOS can redact titles. Avoid counting the many offscreen,
-            // unnamed backing windows that browsers also own.
-            if !bound.contains(&native_window_id)
-                && dict_value(dict, "kCGWindowIsOnscreen")? != unsafe { kCFBooleanTrue }
-            {
-                return None;
-            }
-            dict_string(dict, "kCGWindowOwnerName")
-        })?;
+    Some(MacosWindowKey {
+        process_id: pid,
+        window_number,
+    })
+}
+
+fn window_title(dict: CfTypeRef) -> Option<String> {
+    dict_string(dict, "kCGWindowName").filter(|title| !title.trim().is_empty())
+}
+
+fn on_screen(dict: CfTypeRef) -> bool {
+    dict_value(dict, "kCGWindowIsOnscreen") == Some(unsafe { kCFBooleanTrue })
+}
+
+fn describe_window(
+    dict: CfTypeRef,
+    self_pid: u32,
+    bound: &HashSet<String>,
+    path_cache: &mut std::collections::HashMap<u32, Option<String>>,
+    appkit_path: impl FnOnce(u32) -> Option<String>,
+) -> Option<PlatformWindow> {
+    let key = window_key(dict, self_pid)?;
+    let pid = key.process_id;
+    let native_window_id = encode_macos_window_id(pid, key.window_number);
+    let title = window_title(dict).or_else(|| {
+        // Keep unnamed backing windows out of discovery. The owner name is
+        // for display only, never a substitute for a redacted title in AX.
+        if !bound.contains(&native_window_id) && !on_screen(dict) {
+            return None;
+        }
+        dict_string(dict, "kCGWindowOwnerName")
+    })?;
     let process_path = path_cache
         .entry(pid)
         // After an in-place update proc_pidpath can point at a temporary
@@ -413,18 +428,62 @@ fn find_pid_for_target(target: &ResolvedMacosTarget) -> Option<u32> {
 
 pub fn focus_window(native_window_id: &str) -> Result<FocusWindowResult, PlatformError> {
     let key = decode_macos_window_id(native_window_id).ok_or_else(closed_window_error)?;
-    let current = list_windows_including_bound(&HashSet::from([native_window_id.to_owned()]))?;
-    let Some(found) = current.iter().find(|window| {
-        decode_macos_window_id(&window.native_window_id).as_ref() == Some(&key)
-    }) else {
-        return Err(closed_window_error());
-    };
+    let target = focus_target(&key)?;
 
     if !is_process_trusted() {
         return Err(focus_denied_without_permission());
     }
 
-    raise_window(&key, &found.title)
+    raise_window(&key, target.title.as_deref())
+}
+
+struct FocusTarget {
+    title: Option<String>,
+    on_screen: bool,
+}
+
+// Query the exact binding even when the window is minimized and its title
+// is hidden. Discovery intentionally filters out such unbound windows.
+fn focus_target(key: &MacosWindowKey) -> Result<FocusTarget, PlatformError> {
+    let info = OwnedCf::from_create(unsafe {
+        CGWindowListCopyWindowInfo(K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW, key.window_number)
+    })
+    .ok_or_else(|| PlatformError::internal("could not query target window"))?;
+    let count = unsafe { CFArrayGetCount(info.as_ptr()) };
+    for index in 0..count {
+        let dict = unsafe { CFArrayGetValueAtIndex(info.as_ptr(), index) };
+        if !dict.is_null() && window_key(dict, std::process::id()).as_ref() == Some(key) {
+            return Ok(FocusTarget {
+                title: window_title(dict),
+                on_screen: on_screen(dict),
+            });
+        }
+    }
+    Err(closed_window_error())
+}
+
+// During a minimize/restore animation AX may temporarily be unable to
+// complete a request. Never retry permission errors or an unresponsive app.
+fn retry_ax(mut operation: impl FnMut() -> i32) -> i32 {
+    let started = Instant::now();
+    loop {
+        let code = operation();
+        if code != K_AX_ERROR_CANNOT_COMPLETE || started.elapsed() >= Duration::from_millis(350) {
+            return code;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn ax_attribute(element: CfTypeRef, attribute: CfStringRef) -> (i32, Option<OwnedCf>) {
+    let mut value = None;
+    let code = retry_ax(|| {
+        let mut raw = ptr::null();
+        let code = unsafe { AXUIElementCopyAttributeValue(element, attribute, &mut raw) };
+        value = OwnedCf::from_create(raw);
+        code
+    });
+    (code, value)
 }
 
 fn ax_success(code: i32) -> Result<(), PlatformError> {
@@ -442,7 +501,19 @@ fn ax_raise_success(code: i32) -> Result<(), PlatformError> {
     }
 }
 
-fn raise_window(key: &MacosWindowKey, title: &str) -> Result<FocusWindowResult, PlatformError> {
+fn activate_app(app: CfTypeRef) -> Result<(), PlatformError> {
+    let frontmost = cf_string("AXFrontmost").ok_or_else(|| {
+        PlatformError::internal("failed to allocate accessibility attribute")
+    })?;
+    ax_success(retry_ax(|| unsafe {
+        AXUIElementSetAttributeValue(app, frontmost.as_ptr(), kCFBooleanTrue)
+    }))
+}
+
+fn raise_window(
+    key: &MacosWindowKey,
+    title: Option<&str>,
+) -> Result<FocusWindowResult, PlatformError> {
     let app = OwnedCf::from_create(unsafe { AXUIElementCreateApplication(key.process_id as i32) })
         .ok_or_else(closed_window_error)?;
     let app_name = autoreleasepool(|_| {
@@ -450,19 +521,19 @@ fn raise_window(key: &MacosWindowKey, title: &str) -> Result<FocusWindowResult, 
             NSRunningApplication::runningApplicationWithProcessIdentifier(key.process_id as i32)?;
         Some(running.localizedName()?.to_string())
     });
-    let frontmost = cf_string("AXFrontmost").ok_or_else(|| {
-        PlatformError::internal("failed to allocate accessibility attribute")
-    })?;
-    ax_success(unsafe {
-        AXUIElementSetAttributeValue(app.as_ptr(), frontmost.as_ptr(), kCFBooleanTrue)
-    })?;
     let restored = raise_named_ax_window(app.as_ptr(), title, app_name.as_deref())?;
-    if restored.is_none() && !list_top_level_windows()?.iter().any(|window| {
-        decode_macos_window_id(&window.native_window_id).as_ref() == Some(key)
-    }) {
-        return Err(closed_window_error());
+    if restored.is_none() {
+        // App activation alone cannot restore a minimized window. Recheck
+        // identity before falling back so a real close is still reported.
+        if !focus_target(key)?.on_screen {
+            return Err(PlatformError::focus_denied("系统未能切换目标窗口，请稍后重试。"));
+        }
+        activate_app(app.as_ptr())?;
     }
-    Ok(FocusWindowResult { focused: true, restored: restored.unwrap_or(false) })
+    Ok(FocusWindowResult {
+        focused: true,
+        restored: restored.unwrap_or(false),
+    })
 }
 
 // Chrome appends " - Google Chrome" and sometimes " (Incognito)" to
@@ -478,7 +549,14 @@ fn has_app_suffix(ax_title: &str, title: &str, app_name: &str) -> bool {
     suffix.is_empty() || (suffix.starts_with(" (") && suffix.ends_with(')'))
 }
 
-fn select_ax_window(titles: &[Option<String>], title: &str, app_name: Option<&str>) -> Option<usize> {
+fn select_ax_window(
+    titles: &[Option<String>],
+    title: Option<&str>,
+    app_name: Option<&str>,
+) -> Option<usize> {
+    let Some(title) = title else {
+        return (titles.len() == 1).then_some(0);
+    };
     let exact: Vec<_> = titles.iter().enumerate()
         .filter(|(_, candidate)| candidate.as_deref() == Some(title))
         .map(|(index, _)| index).collect();
@@ -501,16 +579,20 @@ fn select_ax_window(titles: &[Option<String>], title: &str, app_name: Option<&st
     }
 }
 
-fn raise_named_ax_window(app: CfTypeRef, title: &str, app_name: Option<&str>) -> Result<Option<bool>, PlatformError> {
+fn raise_named_ax_window(
+    app: CfTypeRef,
+    title: Option<&str>,
+    app_name: Option<&str>,
+) -> Result<Option<bool>, PlatformError> {
     let attribute = |name| cf_string(name).ok_or_else(|| {
         PlatformError::internal("failed to allocate accessibility attribute")
     });
     let windows_attr = attribute("AXWindows")?;
-    let mut value: CfTypeRef = ptr::null();
-    let err = unsafe { AXUIElementCopyAttributeValue(app, windows_attr.as_ptr(), &mut value) };
-    let windows = OwnedCf::from_create(value);
+    let (err, windows) = ax_attribute(app, windows_attr.as_ptr());
     ax_success(err)?;
-    let windows = windows.ok_or_else(closed_window_error)?;
+    let Some(windows) = windows else {
+        return Ok(None);
+    };
 
     let title_attr = attribute("AXTitle")?;
     let minimized_attr = attribute("AXMinimized")?;
@@ -523,39 +605,38 @@ fn raise_named_ax_window(app: CfTypeRef, title: &str, app_name: Option<&str>) ->
         if element.is_null() {
             continue;
         }
-        let mut title_value: CfTypeRef = ptr::null();
-        let title_err = unsafe {
-            AXUIElementCopyAttributeValue(element, title_attr.as_ptr(), &mut title_value)
-        };
-        let owned = OwnedCf::from_create(title_value);
+        candidates.push(element);
+        if title.is_none() {
+            titles.push(None);
+            continue;
+        }
+        let (title_err, owned) = ax_attribute(element, title_attr.as_ptr());
         let ax_title = match title_err {
             K_AX_ERROR_SUCCESS => owned.as_ref().and_then(|item| cf_string_to_rust(item.as_ptr())),
             -25205 | -25212 => None,
             error => { ax_success(error)?; None },
         };
         titles.push(ax_title);
-        candidates.push(element);
     }
     let Some(chosen) = select_ax_window(&titles, title, app_name) else {
         return Ok(None);
     };
     let element = candidates[chosen];
-    let mut minimized_value: CfTypeRef = ptr::null();
-    let min_err = unsafe {
-        AXUIElementCopyAttributeValue(element, minimized_attr.as_ptr(), &mut minimized_value)
-    };
-    let minimized = OwnedCf::from_create(minimized_value);
+    let (min_err, minimized) = ax_attribute(element, minimized_attr.as_ptr());
     let restored = match min_err {
         K_AX_ERROR_SUCCESS if minimized.as_ref().is_some_and(|value| value.as_ptr() == unsafe { kCFBooleanTrue }) => {
-            ax_success(unsafe {
+            ax_success(retry_ax(|| unsafe {
                 AXUIElementSetAttributeValue(element, minimized_attr.as_ptr(), kCFBooleanFalse)
-            })?;
+            }))?;
             true
         }
         K_AX_ERROR_SUCCESS | -25205 | -25212 => false,
         error => { ax_success(error)?; false },
     };
-    ax_raise_success(unsafe { AXUIElementPerformAction(element, raise_action.as_ptr()) })?;
+    activate_app(app)?;
+    ax_raise_success(retry_ax(|| unsafe {
+        AXUIElementPerformAction(element, raise_action.as_ptr())
+    }))?;
     Ok(Some(restored))
 }
 
@@ -572,12 +653,37 @@ mod tests {
 
     #[test]
     fn focus_does_not_raise_an_unrelated_or_ambiguous_ax_window() {
-        let titles = vec![Some("other".into())];
-        assert_eq!(select_ax_window(&titles, "target", None), None);
-        assert_eq!(select_ax_window(&[None], "target", None), Some(0));
-        assert_eq!(select_ax_window(&[Some("target".into()), Some("target".into())], "target", None), None);
-        assert_eq!(select_ax_window(&[Some("New Tab - Google Chrome (Incognito)".into())], "New Tab", Some("Google Chrome")), Some(0));
-        assert_eq!(select_ax_window(&[Some("New Tab - Google Chrome (Incognito)".into()), Some("Other".into())], "New Tab", Some("Google Chrome")), Some(0));
+        let pick = |titles: &[Option<String>]| select_ax_window(titles, Some("target"), None);
+        assert_eq!(pick(&[Some("other".into())]), None);
+        assert_eq!(pick(&[None]), Some(0));
+        assert_eq!(pick(&[Some("target".into()), Some("target".into())]), None);
+        let pick_tab = |titles: &[Option<String>]| {
+            select_ax_window(titles, Some("New Tab"), Some("Google Chrome"))
+        };
+        let tab = Some("New Tab - Google Chrome (Incognito)".into());
+        assert_eq!(pick_tab(std::slice::from_ref(&tab)), Some(0));
+        assert_eq!(pick_tab(&[tab, Some("Other".into())]), Some(0));
+    }
+
+    #[test]
+    fn redacted_minimized_target_matches_only_a_unique_ax_window() {
+        let info = window_info(90, 0, None, false);
+        let title = window_title(info.as_CFTypeRef());
+        let pick = |titles: &[Option<String>]| {
+            select_ax_window(titles, title.as_deref(), Some("Browser"))
+        };
+        assert!(!on_screen(info.as_CFTypeRef()));
+        assert_eq!(pick(&[Some("Shopping list".into())]), Some(0));
+        assert_eq!(pick(&[Some("Shopping list".into()), Some("Browser".into())]), None);
+        assert_eq!(pick(&[]), None);
+    }
+
+    #[test]
+    fn retries_transient_ax_failure_but_stops_on_permission_error() {
+        let mut transient = [K_AX_ERROR_CANNOT_COMPLETE, K_AX_ERROR_SUCCESS].into_iter();
+        assert_eq!(retry_ax(|| transient.next().unwrap()), K_AX_ERROR_SUCCESS);
+        let mut denied = [K_AX_ERROR_API_DISABLED].into_iter();
+        assert_eq!(retry_ax(|| denied.next().unwrap()), K_AX_ERROR_API_DISABLED);
     }
 
     #[test]
