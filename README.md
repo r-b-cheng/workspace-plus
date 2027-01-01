@@ -7,6 +7,8 @@
 
   <p>A visual workspace for macOS that brings your apps, ideas, and progress together.</p>
 
+  <p>Instead of trying to be an all-in-one app, Workspace Plus lets you build custom workspaces that connect the apps you already use—so you can manage multiple workspaces and stay in flow across tasks. You can sketch, organize notes, and draft ideas freely on an infinite canvas, keeping every tool and thought right where you need them.</p>
+
   <p>
     <a href="https://github.com/r-b-cheng/workspace-plus/releases/download/v1.0.1/Workspace-Plus-v1.0.1-macOS-universal.dmg"><strong>Download for macOS</strong></a>
     &nbsp;·&nbsp;
