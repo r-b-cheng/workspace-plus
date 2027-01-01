@@ -16,7 +16,7 @@ function editorTheme(fontSize: MarkdownFontSize) {
   return EditorView.theme({
     '&': { height: '100%', fontSize: `${fontSize}px` },
     '.cm-scroller': { overflow: 'auto' },
-    '.cm-content': { fontFamily: 'inherit', padding: '4px 2px' },
+    '.cm-content': { fontFamily: 'inherit', padding: '4px 2px', caretColor: 'currentColor' },
     '&.cm-focused': { outline: 'none' },
   });
 }
@@ -88,5 +88,5 @@ export function MarkdownEditor({
     });
   }, [fontSize]);
 
-  return <div ref={parentRef} className="nodrag nowheel nopan h-full min-h-[120px]" data-testid="markdown-editor" />;
+  return <div ref={parentRef} className="nodrag nowheel nopan h-full" data-testid="markdown-editor" />;
 }

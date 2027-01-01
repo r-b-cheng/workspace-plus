@@ -30,6 +30,11 @@ const shapes = [
   ['ellipse', '椭圆', Circle],
 ] as const;
 
+// Only number persistent modes. Card and image buttons immediately create or import content.
+const numberedTools = ['select', 'hand', 'pen', 'text', ...shapes.map(([name]) => name)] as const;
+const toolNumbers = new Map<string, string>(numberedTools.map((name, index) => [name, String(index + 1)]));
+const shapeRange = `${toolNumbers.get(shapes[0][0])}–${numberedTools.length}`;
+
 export function StudioToolbar({
   disabled, count, canUndo, hand, onHand, onCreate, onImages, onLayout, onReset, onFit,
 }: ToolbarProps) {
@@ -70,7 +75,7 @@ export function StudioToolbar({
   useEffect(() => {
     if (disabled) return;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey ||
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat || event.altKey ||
           isTypingTarget(event.target) || document.querySelector('[role=dialog], [role=alertdialog], dialog[open], .react-flow__node.dragging')) return;
       const key = event.key.toLowerCase();
       if (event.metaKey || event.ctrlKey) {
@@ -81,11 +86,15 @@ export function StudioToolbar({
         return;
       }
       if (event.shiftKey) return;
+      const numberedTool = numberedTools[Number(key) - 1];
       if (key === '0') {
         closeMenu();
         onReset();
       } else if (menu) {
         return;
+      } else if (numberedTool) {
+        if (document.querySelector('[aria-expanded=true][aria-controls]')) return;
+        choose(numberedTool);
       } else if (key === 'n') {
         onCreate('sticky');
       } else if (key === 'v' || key === 'escape') {
@@ -143,6 +152,8 @@ export function StudioToolbar({
     { id: 'markdown', label: t('新建 Markdown'), icon: FilePlus2, run: () => onCreate('markdown') },
     { id: 'image', label: t('插入图片'), icon: ImagePlus, run: () => fileInput.current?.click() },
   ];
+  const shapeHints = shapes.map(([name, label]) => `${t(label)} (${toolNumbers.get(name)})`).join(' · ');
+  const shapeNumber = shape ? toolNumbers.get(shape[0]) : shapeRange;
   return (
     <div
       className="studio-toolbar studio-glass"
@@ -160,24 +171,32 @@ export function StudioToolbar({
         if (!(event.target as Element).closest('[aria-haspopup]')) setMenu(null);
       }}
     >
-      {actions.map(({ id, label, key, icon: Icon, pressed, run }) => (
-        <Fragment key={id}>
-          {id === 'pen' && <i />}
-          <button
-            type="button"
-            disabled={disabled}
-            aria-pressed={pressed}
-            aria-label={label}
-            title={key ? `${label} (${key})` : label}
-            aria-haspopup={id === 'shapes' ? 'menu' : undefined}
-            aria-expanded={id === 'shapes' ? menu === 'shapes' : undefined}
-            data-testid={id === 'markdown' ? 'create-markdown-card-button' : `canvas-tool-${id}`}
-            onClick={run}
-          >
-            <Icon />
-          </button>
-        </Fragment>
-      ))}
+      {actions.map(({ id, label, key, icon: Icon, pressed, run }) => {
+        const digit = toolNumbers.get(id);
+        const hint = id === 'shapes' ? shapeNumber : digit;
+        const shortcuts = [digit, key].filter(Boolean);
+        const title = shortcuts.length ? `${label} (${shortcuts.join(' / ')})` : label;
+        return (
+          <Fragment key={id}>
+            {id === 'pen' && <i />}
+            <button
+              type="button"
+              disabled={disabled}
+              aria-pressed={pressed}
+              aria-label={label}
+              title={id === 'shapes' ? shapeHints : title}
+              aria-keyshortcuts={shortcuts.join(' ') || undefined}
+              aria-haspopup={id === 'shapes' ? 'menu' : undefined}
+              aria-expanded={id === 'shapes' ? menu === 'shapes' : undefined}
+              data-testid={id === 'markdown' ? 'create-markdown-card-button' : `canvas-tool-${id}`}
+              onClick={run}
+            >
+              <Icon />
+              {hint && <kbd aria-hidden>{hint}</kbd>}
+            </button>
+          </Fragment>
+        );
+      })}
       <i />
       <ExcalidrawFiles
         key={workspaceId}
@@ -244,8 +263,15 @@ export function StudioToolbar({
               <button type="button" role="menuitem" data-testid="whiteboard-add-image" onClick={() => fileInput.current?.click()}><ImagePlus />{t('添加图片')}</button>
             </>
           ) : shapes.map(([name, label, Icon]) => (
-            <button key={name} type="button" role="menuitem" data-testid={`canvas-tool-${name}`} onClick={() => choose(name)}>
-              <Icon />{t(label)}
+            <button
+              key={name}
+              type="button"
+              role="menuitem"
+              aria-keyshortcuts={toolNumbers.get(name)}
+              data-testid={`canvas-tool-${name}`}
+              onClick={() => choose(name)}
+            >
+              <Icon />{t(label)}<kbd aria-hidden>{toolNumbers.get(name)}</kbd>
             </button>
           ))}
         </div>

@@ -57,43 +57,73 @@
 }
 
 .canvas-markdown-preview {
+  --markdown-fill: color-mix(in srgb, currentColor 7%, transparent);
+  --markdown-rule: color-mix(in srgb, currentColor 20%, transparent);
   line-height: 1.55;
-  color: #172033;
+  overflow-wrap: anywhere;
 }
 
-.canvas-markdown-preview h1,
-.canvas-markdown-preview h2,
-.canvas-markdown-preview h3 {
-  margin: 0 0 0.45rem;
+.canvas-markdown-preview :is(p, ul, ol, pre, blockquote, table, hr) {
+  margin-block: 0.55em;
+}
+
+.canvas-markdown-preview :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 0.8em 0.35em;
   font-weight: 650;
   line-height: 1.3;
 }
 
-.canvas-markdown-preview h1 {
-  font-size: 1.2em;
+.canvas-markdown-preview h1 { font-size: 1.45em; }
+.canvas-markdown-preview h2 { font-size: 1.25em; }
+.canvas-markdown-preview h3 { font-size: 1.1em; }
+.canvas-markdown-preview h5 { font-size: 0.95em; }
+.canvas-markdown-preview h6 { font-size: 0.9em; }
+
+.canvas-markdown-preview > :first-child { margin-block-start: 0; }
+.canvas-markdown-preview > :last-child { margin-block-end: 0; }
+
+/* Restore markers removed by Tailwind preflight, including mixed GFM lists. */
+.canvas-markdown-preview ul {
+  list-style-type: disc;
+  padding-inline-start: 1.4em;
 }
 
-.canvas-markdown-preview h2 {
-  font-size: 1.05em;
-}
-
-.canvas-markdown-preview p,
-.canvas-markdown-preview ul,
 .canvas-markdown-preview ol {
-  margin: 0 0 0.5rem;
+  list-style-type: decimal;
+  padding-inline-start: 1.8em;
 }
 
-.canvas-markdown-preview ul,
-.canvas-markdown-preview ol {
-  padding-left: 1.15rem;
+.canvas-markdown-preview li ul {
+  list-style-type: circle;
+  padding-inline-start: 1.15em;
+}
+
+.canvas-markdown-preview li li ul { list-style-type: square; }
+.canvas-markdown-preview li :is(ul, ol, p) { margin-block: 0.15em; }
+.canvas-markdown-preview .task-list-item { list-style-type: none; }
+
+.canvas-markdown-preview .task-list-item input[type=checkbox] {
+  width: 0.9em;
+  height: 0.9em;
+  margin-inline: -1.15em 0;
+  vertical-align: -0.05em;
+}
+
+.canvas-markdown-preview blockquote {
+  padding-inline-start: 0.7em;
+  border-inline-start: 3px solid var(--markdown-rule);
+  color: var(--muted-foreground);
+}
+
+.canvas-markdown-preview hr {
+  border-top: 1px solid var(--markdown-rule);
 }
 
 .canvas-markdown-preview pre {
-  margin: 0 0 0.5rem;
-  overflow: auto;
+  overflow-x: auto;
   border-radius: 6px;
-  background: #f3f6fb;
-  padding: 8px;
+  background: var(--markdown-fill);
+  padding: 0.5em;
 }
 
 .canvas-markdown-preview code {
@@ -101,18 +131,30 @@
   font-size: 0.92em;
 }
 
-.canvas-markdown-preview table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 0.5rem;
+.canvas-markdown-preview :not(pre) > code {
+  padding: 0.1em 0.25em;
+  border-radius: 4px;
+  background: var(--markdown-fill);
 }
 
-.canvas-markdown-preview th,
-.canvas-markdown-preview td {
-  border: 1px solid #e5e9f2;
-  padding: 3px 6px;
+.canvas-markdown-preview table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.canvas-markdown-preview :is(th, td) {
+  min-width: 4em;
+  border: 1px solid var(--markdown-rule);
+  padding: 0.2em 0.4em;
+}
+
+.canvas-markdown-preview th {
+  background: var(--markdown-fill);
 }
 
 .canvas-markdown-preview a {
-  color: #176bff;
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
