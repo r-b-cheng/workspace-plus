@@ -8,8 +8,11 @@
 mod focus;
 mod logic;
 mod plist;
+mod scan_folders;
 
 pub(crate) use logic::window_belongs_to_app;
+pub(crate) use logic::{macos_manual_fingerprint, macos_scan_fingerprint};
+pub use scan_folders::{AppScanFolder, ScanStatus};
 
 #[cfg(target_os = "macos")]
 mod native;

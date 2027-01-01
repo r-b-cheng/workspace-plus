@@ -18,6 +18,13 @@ import type {
   WorkspaceIdInput,
 } from '@/lib/types';
 
+export type AppScanFolder = {
+  path: string;
+  status: 'complete' | 'partial' | 'unavailable';
+};
+
+export type ScanFolderChange = { add: string[] } | { remove: string };
+
 export async function pickManualAppPath(): Promise<string | null> {
   try {
     const { open } = await import('@tauri-apps/plugin-dialog');
@@ -62,6 +69,19 @@ export const appApi = {
 
   refreshInstalledApps(): Promise<InstalledApp[]> {
     return callCommand<InstalledApp[]>('refresh_installed_apps');
+  },
+
+  async pickAppScanFolders(): Promise<string[]> {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    return (await open({ directory: true, multiple: true })) ?? [];
+  },
+
+  listAppScanFolders(): Promise<AppScanFolder[]> {
+    return callCommand<AppScanFolder[]>('list_app_scan_folders');
+  },
+
+  updateAppScanFolders(change: ScanFolderChange): Promise<AppScanFolder[]> {
+    return callCommand<AppScanFolder[]>('update_app_scan_folders', { change });
   },
 
   addManualApp(input: AddManualAppInput): Promise<InstalledApp> {

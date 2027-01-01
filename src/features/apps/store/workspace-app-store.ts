@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 import { translate } from '@/lib/i18n';
-import { appApi } from '@/features/api/app-api';
+import { appApi, type AppScanFolder, type ScanFolderChange } from '@/features/api/app-api';
 import { windowApi } from '@/features/api/window-api';
 import { AppApiError } from '@/features/api/tauri-client';
 import { queryEmbedHostBounds, waitForEmbedHostBounds } from '@/features/windows/embed-host';
@@ -19,6 +19,7 @@ import type {
 
 export type WorkspaceAppStoreData = {
   installedApps: InstalledApp[];
+  appScanFolders: AppScanFolder[] | null;
   workspaceAppsByWorkspaceId: Record<string, WorkspaceApp[]>;
   currentWorkspaceId: string | null;
   workspaceApps: WorkspaceApp[];
@@ -44,7 +45,8 @@ export type WorkspaceAppStore = WorkspaceAppStoreData & {
   reloadWorkspaceAppsIfCurrent: (workspaceId: string) => Promise<void>;
   loadInstalledApps: (workspaceId?: string) => Promise<void>;
   searchInstalledApps: (query: string, workspaceId?: string) => Promise<void>;
-  refreshInstalledApps: (workspaceId?: string) => Promise<void>;
+  refreshInstalledApps: (workspaceId?: string, change?: ScanFolderChange) => Promise<void>;
+  addAppScanFolders: (workspaceId: string) => Promise<void>;
   openAddAppDialog: (workspaceId: string) => Promise<void>;
   closeAddAppDialog: () => void;
   setAppSearchQuery: (query: string) => void;
@@ -109,6 +111,7 @@ function upsertWorkspaceApp(apps: WorkspaceApp[], next: WorkspaceApp): Workspace
 
 export const initialWorkspaceAppStoreData: WorkspaceAppStoreData = {
   installedApps: [],
+  appScanFolders: null,
   workspaceAppsByWorkspaceId: {},
   currentWorkspaceId: null,
   workspaceApps: [],
@@ -133,8 +136,14 @@ let workspaceAppsRequestSeq = 0;
 let launchedDuringWorkspaceAppsLoad: WorkspaceApp[] = [];
 let activeWorkspaceAppsListRequestSeq: number | null = null;
 let installedAppsRequestSeq = 0;
-let initialMacScan: Promise<InstalledApp[]> | undefined;
+let activeScan: Promise<AppScanFolder[]> | undefined;
 let embedPreviewSeq = 0;
+
+async function scanInstalledApps(change?: ScanFolderChange): Promise<AppScanFolder[]> {
+  if (change) return appApi.updateAppScanFolders(change);
+  await appApi.refreshInstalledApps();
+  return isMacOS() ? appApi.listAppScanFolders() : [];
+}
 
 export function currentEmbedPreviewSeq(): number {
   return embedPreviewSeq;
@@ -247,23 +256,37 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
 
   async loadInstalledApps(workspaceId) {
     const seq = ++installedAppsRequestSeq;
+    const pendingScan = activeScan;
     set({ installedAppsLoading: true, appError: null });
     try {
       let installedApps = await appApi.listInstalledApps({ workspaceId });
       if (seq !== installedAppsRequestSeq) {
         return;
       }
-      if (isMacOS() && installedApps.length === 0) {
-        set({ installedApps });
-        initialMacScan ??= appApi.refreshInstalledApps().finally(() => {
-          initialMacScan = undefined;
-        });
-        await initialMacScan;
+      let folders = get().appScanFolders;
+      if (pendingScan) {
+        folders = await pendingScan;
         // The scan returns the global catalog without workspace membership.
         installedApps = await appApi.listInstalledApps({ workspaceId });
+      } else if (isMacOS()) {
+        // On first use after a restart, recheck external drives even with a cached catalog.
+        const firstLoad = folders === null;
+        if (firstLoad) set({ installedApps });
+        folders ??= await appApi.listAppScanFolders();
+        if (seq !== installedAppsRequestSeq) return;
+        if (installedApps.length === 0 || (firstLoad && folders.length > 0)) {
+          set({ installedApps, appScanFolders: folders });
+          await get().refreshInstalledApps(workspaceId);
+          return;
+        }
       }
       if (seq === installedAppsRequestSeq) {
-        set({ installedApps, installedAppsLoading: false });
+        set({
+          installedApps,
+          appScanFolders: folders,
+          installedAppsLoading: false,
+          refreshingInstalledApps: false,
+        });
       }
     } catch (error) {
       if (seq !== installedAppsRequestSeq) {
@@ -271,6 +294,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
       }
       set({
         installedAppsLoading: false,
+        refreshingInstalledApps: false,
         appError: toCommandError(error),
       });
     }
@@ -289,17 +313,35 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
     }
   },
 
-  async refreshInstalledApps(workspaceId) {
-    set({ refreshingInstalledApps: true, appError: null });
+  async addAppScanFolders(workspaceId) {
+    let paths: string[];
     try {
-      await appApi.refreshInstalledApps();
+      paths = await appApi.pickAppScanFolders();
+    } catch {
+      set({ appError: { code: ERROR_CODES.INTERNAL, message: translate('无法打开文件选择对话框') } });
+      return;
+    }
+    if (paths.length) await get().refreshInstalledApps(workspaceId, { add: paths });
+  },
+
+  async refreshInstalledApps(workspaceId, change) {
+    const seq = ++installedAppsRequestSeq;
+    set({ refreshingInstalledApps: true, appError: null });
+    const scan = scanInstalledApps(change);
+    activeScan = scan;
+    try {
+      const appScanFolders = await scan;
+      if (seq !== installedAppsRequestSeq) return;
+      set({ appScanFolders });
       const installedApps = await appApi.listInstalledApps({ workspaceId });
-      set({ installedApps, refreshingInstalledApps: false });
+      if (seq === installedAppsRequestSeq) set({ installedApps });
     } catch (error) {
-      set({
-        refreshingInstalledApps: false,
-        appError: toCommandError(error),
-      });
+      if (seq === installedAppsRequestSeq) set({ appError: toCommandError(error) });
+    } finally {
+      if (activeScan === scan) activeScan = undefined;
+      if (seq === installedAppsRequestSeq) {
+        set({ refreshingInstalledApps: false, installedAppsLoading: false });
+      }
     }
   },
 
@@ -854,6 +896,7 @@ export const useWorkspaceAppStore = create<WorkspaceAppStore>((set, get) => ({
     launchedDuringWorkspaceAppsLoad = [];
     activeWorkspaceAppsListRequestSeq = null;
     installedAppsRequestSeq += 1;
+    activeScan = undefined;
     embedPreviewSeq += 1;
     set({ ...initialWorkspaceAppStoreData });
   },

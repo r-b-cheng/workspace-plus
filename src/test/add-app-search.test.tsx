@@ -1,7 +1,7 @@
 import { open } from '@tauri-apps/plugin-dialog';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { appApi } from '@/features/api/app-api';
 import { AddAppDialog } from '@/features/apps/components/add-app-dialog';
@@ -35,6 +35,10 @@ const installedApps = [
 ];
 
 describe('添加软件搜索与已加入状态', () => {
+  beforeEach(() => {
+    vi.spyOn(appApi, 'listAppScanFolders').mockResolvedValue([]);
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
     useWorkspaceAppStore.getState().reset();
@@ -138,6 +142,84 @@ describe('添加软件搜索与已加入状态', () => {
     const scan = vi.spyOn(appApi, 'refreshInstalledApps').mockResolvedValue([]);
     await useWorkspaceAppStore.getState().openAddAppDialog('ws-1');
     expect(scan).not.toHaveBeenCalled();
+    expect(appApi.listAppScanFolders).not.toHaveBeenCalled();
+  });
+
+  it('macOS 重启后首次打开会重新扫描已保存的目录，即使已有缓存', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    vi.mocked(appApi.listAppScanFolders).mockResolvedValue([{ path: '/Volumes/SSD', status: 'complete' }]);
+    vi.spyOn(appApi, 'listInstalledApps').mockResolvedValue(installedApps);
+    const scan = vi.spyOn(appApi, 'refreshInstalledApps').mockResolvedValue([]);
+    const store = useWorkspaceAppStore.getState();
+    await store.openAddAppDialog('ws-1');
+    store.closeAddAppDialog();
+    await store.openAddAppDialog('ws-1');
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(useWorkspaceAppStore.getState().appScanFolders?.[0].path).toBe('/Volumes/SSD');
+  });
+
+  it('macOS 目录保存失败时可重试并保留原目录和搜索结果', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    const folders = [{ path: '/Volumes/SSD', status: 'complete' as const }];
+    useWorkspaceAppStore.setState({ installedApps, appScanFolders: folders });
+    vi.spyOn(appApi, 'updateAppScanFolders').mockRejectedValue(new Error('save failed'));
+    await useWorkspaceAppStore.getState().refreshInstalledApps('ws-1', { remove: folders[0].path });
+    expect(useWorkspaceAppStore.getState()).toMatchObject({
+      installedApps,
+      appScanFolders: folders,
+      refreshingInstalledApps: false,
+      appError: { code: 'Internal' },
+    });
+  });
+
+  it('macOS 多选目录后可按路径搜索并添加应用，也可移除离线目录', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    const paths = ['/Volumes/SSD/Apps', '/Volumes/Backup'];
+    vi.mocked(open).mockReset().mockResolvedValueOnce(null).mockResolvedValueOnce(paths);
+    const update = vi.spyOn(appApi, 'updateAppScanFolders')
+      .mockResolvedValueOnce([{ path: paths[0], status: 'complete' }, { path: paths[1], status: 'unavailable' }])
+      .mockResolvedValueOnce([{ path: paths[0], status: 'complete' }]);
+    const editor = mockInstalledApp({
+      id: 'editor', name: 'Editor', platform: 'macos', displayPath: paths[0] + '/Editor.app',
+      alreadyInWorkspace: false,
+    });
+    vi.spyOn(appApi, 'listInstalledApps').mockResolvedValue([editor]);
+    const launch = vi.spyOn(appApi, 'launchWorkspaceApp').mockResolvedValue(mockWorkspaceApp());
+    useWorkspaceAppStore.setState({ currentWorkspaceId: 'ws-1' });
+    function ConnectedDialog() {
+      const store = useWorkspaceAppStore();
+      return (
+        <AddAppDialog
+          open
+          query={store.appSearchQuery}
+          apps={store.installedApps}
+          scanFolders={store.appScanFolders ?? []}
+          onOpenChange={vi.fn()}
+          onQueryChange={store.setAppSearchQuery}
+          onAddScanFolders={() => void store.addAppScanFolders('ws-1')}
+          onRemoveScanFolder={(remove) => void store.refreshInstalledApps('ws-1', { remove })}
+          onSelect={(app) => void store.handleInstalledAppAction('ws-1', app)}
+          onRefresh={vi.fn()}
+          onAddManual={vi.fn()}
+        />
+      );
+    }
+    const { unmount } = render(<ConnectedDialog />);
+    const user = userEvent.setup();
+    const add = screen.getByRole('button', { name: '添加扫描目录' });
+    await user.click(add);
+    expect(update).not.toHaveBeenCalled();
+    await user.click(add);
+    expect(open).toHaveBeenCalledWith({ directory: true, multiple: true });
+    expect(update).toHaveBeenCalledWith({ add: paths });
+    expect(screen.getByRole('status')).toHaveTextContent('无法访问');
+    await user.click(screen.getByRole('button', { name: '停止扫描 /Volumes/Backup' }));
+    expect(update).toHaveBeenLastCalledWith({ remove: paths[1] });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    await user.type(screen.getByTestId('add-app-search-input'), 'ssd');
+    await user.click(screen.getByTestId('installed-app-result-editor'));
+    expect(launch).toHaveBeenCalledWith({ workspaceId: 'ws-1', installedAppId: 'editor' });
+    unmount();
   });
 
   it.each([

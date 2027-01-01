@@ -173,6 +173,10 @@ pub fn is_app_bundle_dir(path: &Path) -> bool {
 
 pub fn read_bundle_info(bundle: &Path) -> Option<BundleInfo> {
     let plist_path = bundle.join("Contents").join("Info.plist");
+    let metadata = fs::symlink_metadata(&plist_path).ok()?;
+    if !metadata.is_file() || metadata.len() > 4 * 1024 * 1024 {
+        return None;
+    }
     let bytes = fs::read(plist_path).ok()?;
     parse_info_plist_bytes(&bytes)
 }
@@ -193,7 +197,7 @@ pub fn executable_path_for_bundle(bundle: &Path, info: Option<&BundleInfo>) -> O
     candidate.is_file().then_some(candidate)
 }
 
-fn scanned_from_bundle(bundle: &Path, source: &str) -> Option<ScannedApp> {
+pub(super) fn scanned_from_bundle(bundle: &Path, source: &str) -> Option<ScannedApp> {
     let fallback = display_name_from_path(&bundle.to_string_lossy());
     let info = read_bundle_info(bundle);
     let display_name = info
