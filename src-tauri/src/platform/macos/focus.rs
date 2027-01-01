@@ -1,6 +1,6 @@
 //! Window identity and retry policy shared by native focus and simulated desktops.
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::logic::{
     closed_window_error, decode_macos_window_id, encode_macos_window_id,
@@ -163,14 +163,13 @@ pub(super) fn empty_offscreen_sets(
     bound: &HashSet<String>,
     mut ax_empty: impl FnMut(u32) -> bool,
 ) -> HashMap<u32, HashSet<String>> {
-    let mut candidates = HashMap::new();
-    for entry in windows {
-        if !entry.onscreen && bound.contains(&entry.window.native_window_id) {
-            if let Some(pid) = entry.window.process_id {
-                candidates.insert(pid, HashSet::new());
-            }
-        }
-    }
+    // The last detached document can disappear from CG while the old main
+    // window remains. Take the PID from the binding even in that first scan.
+    let mut candidates: HashMap<_, _> = bound
+        .iter()
+        .filter_map(|id| decode_macos_window_id(id))
+        .map(|key| (key.process_id, HashSet::new()))
+        .collect();
     for entry in windows {
         let Some(pid) = entry.window.process_id else {
             continue;
@@ -181,37 +180,21 @@ pub(super) fn empty_offscreen_sets(
             ids.insert(entry.window.native_window_id.clone());
         }
     }
-    candidates.retain(|pid, _| ax_empty(*pid));
+    candidates.retain(|pid, ids| !ids.is_empty() && ax_empty(*pid));
     candidates
 }
 
-#[derive(Default)]
-pub(super) struct EmptySamples {
-    previous: HashMap<u32, HashSet<String>>,
-    sampled_at: Option<Instant>,
-}
-
-impl EmptySamples {
-    pub fn observe(
-        &mut self,
-        current: HashMap<u32, HashSet<String>>,
-        now: Instant,
-    ) -> HashSet<String> {
-        let mut closed = HashSet::new();
-        if self
-            .sampled_at
-            .is_some_and(|last| now.duration_since(last) >= Duration::from_millis(600))
-        {
-            for (pid, ids) in &current {
-                if self.previous.get(pid) == Some(ids) {
-                    closed.extend(ids.iter().cloned());
-                }
-            }
+pub(super) fn confirmed_remnants(
+    previous: &HashMap<u32, HashSet<String>>,
+    current: HashMap<u32, HashSet<String>>,
+) -> HashSet<String> {
+    let mut closed = HashSet::new();
+    for (pid, ids) in current {
+        if previous.get(&pid) == Some(&ids) {
+            closed.extend(ids);
         }
-        self.previous = current;
-        self.sampled_at = Some(now);
-        closed
     }
+    closed
 }
 
 /// Dock can reuse a window and minimize it between two watchdog snapshots.
@@ -351,30 +334,20 @@ mod tests {
     fn watchdog_requires_consecutive_empty_reads_for_the_same_bound_set() {
         let id = encode_macos_window_id(42, 99);
         let bound = HashSet::from([id.clone()]);
-        let mut samples = EmptySamples::default();
-        let start = Instant::now();
         let sample =
             |windows: &[DesktopWindow], empty| empty_offscreen_sets(windows, &bound, |_| empty);
         let mut visible = notes(115);
         visible.onscreen = true;
         assert!(empty_offscreen_sets(&[notes(99), visible], &bound, |_| panic!()).is_empty());
-        assert!(empty_offscreen_sets(&[notes(88)], &bound, |_| panic!()).is_empty());
-        for (tick, observation) in [
-            sample(&[notes(99)], true),
-            sample(&[notes(99)], false),
-            sample(&[notes(99), notes(115)], true),
-            sample(&[notes(99)], true),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            assert!(samples
-                .observe(observation, start + Duration::from_secs(tick as u64))
-                .is_empty());
-        }
+        let mut unrelated = notes(88);
+        unrelated.window.process_id = Some(44);
+        assert!(empty_offscreen_sets(&[unrelated], &bound, |_| panic!()).is_empty());
+        let first = sample(&[notes(115)], true);
+        assert!(confirmed_remnants(&first, sample(&[notes(115)], false)).is_empty());
+        assert!(confirmed_remnants(&first, sample(&[notes(99), notes(115)], true)).is_empty());
         assert_eq!(
-            samples.observe(sample(&[notes(99)], true), start + Duration::from_secs(4)),
-            bound
+            confirmed_remnants(&first, sample(&[notes(115)], true)),
+            HashSet::from([encode_macos_window_id(42, 115)])
         );
     }
 

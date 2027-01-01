@@ -246,8 +246,7 @@ fn process_path_for_pid(pid: u32) -> Option<String> {
 pub(super) fn list_workspace_windows(
     request: &crate::platform::ListWindowsRequest,
 ) -> Result<Vec<PlatformWindow>, PlatformError> {
-    use super::focus::{empty_offscreen_sets, EmptySamples};
-    static SAMPLES: LazyLock<Mutex<EmptySamples>> = LazyLock::new(Mutex::default);
+    use super::focus::{confirmed_remnants, empty_offscreen_sets};
 
     if !request.closed_ids.is_empty() {
         closed_windows().extend(request.closed_ids.iter().cloned());
@@ -257,14 +256,18 @@ pub(super) fn list_workspace_windows(
     }
 
     let mut windows = desktop_windows(&request.bound_ids, true)?;
-    let empty = empty_offscreen_sets(&windows, &request.bound_ids, |pid| {
-        matches!(ax_windows(pid, true), Err(FocusError::EmptyWindows))
-    });
-    let closed = SAMPLES
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .observe(empty, Instant::now());
-    if !closed.is_empty() {
+    let sample = |windows: &[DesktopWindow]| {
+        empty_offscreen_sets(windows, &request.bound_ids, |pid| {
+            matches!(ax_windows(pid, true), Err(FocusError::EmptyWindows))
+        })
+    };
+    let first = sample(&windows);
+    if !first.is_empty() {
+        // Finish confirmation on the watchdog thread before publishing a
+        // replacement binding. Hold neither the database nor the remnant lock.
+        thread::sleep(Duration::from_millis(600));
+        windows = desktop_windows(&request.bound_ids, true)?;
+        let closed = confirmed_remnants(&first, sample(&windows));
         windows.retain(|entry| !closed.contains(&entry.window.native_window_id));
         closed_windows().extend(closed);
     }
