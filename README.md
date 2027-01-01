@@ -1,9 +1,72 @@
-# Workspace Plus
+<div align="center">
+  <img src="./src-tauri/icons/128x128@2x.png" alt="Workspace Plus" width="96" />
 
-**A dedicated workspace for every important task—where your tools, ideas, and progress come together.**
+  <h1>Workspace Plus</h1>
 
-Every day, meaningful work takes us across different apps and tasks. Workspace Plus brings the apps you need together around each task, without replacing the tools you already use. Shape your own workflow, capture ideas on a visual canvas, and move between tasks without losing your train of thought. When you return, your workspace gives you the context to keep moving forward.
+  <p><strong>One task. One workspace. Everything in context.</strong></p>
 
-## Planned
+  <p>A visual workspace for macOS that brings your apps, ideas, and progress together.</p>
 
-Optional Chrome tab and tab-group management is planned for a future release. It is not available today; Workspace Plus does not currently bind or switch individual Chrome tabs.
+  <p>
+    <a href="https://github.com/r-b-cheng/workspace-plus/releases/download/v1.0.1/Workspace-Plus-v1.0.1-macOS-universal.dmg"><strong>Download for macOS</strong></a>
+    &nbsp;·&nbsp;
+    <a href="#demo">Watch the demo</a>
+    &nbsp;·&nbsp;
+    <a href="https://github.com/r-b-cheng/workspace-plus/releases">All releases</a>
+  </p>
+
+  <p><sub>Apple Silicon &amp; Intel · Universal DMG</sub></p>
+</div>
+
+<p align="center">
+  <img src="./assets/preview_workspace.png" alt="Workspace Plus product preview" width="100%" />
+</p>
+
+## Demo
+
+[Watch Workspace Plus in action](./assets/workspace-plus.mp4) · [Download video (MP4)](https://raw.githubusercontent.com/r-b-cheng/workspace-plus/main/assets/workspace-plus.mp4)
+
+## Features
+
+### Task Workspaces
+
+Give every important task its own space. Organize your work into dedicated workspaces, each with its own collection of apps, notes, and visual canvas.
+
+### Visual Canvas
+
+Make room for your ideas. Arrange app cards alongside Markdown notes, sticky notes, images, and checklists. Sketch freely and draw connections as your workflow evolves.
+
+### App & Window Management
+
+Keep the tools you already use within reach. Add macOS apps to a workspace, launch them directly from the canvas, and focus their available windows.
+
+### Quick Switching
+
+Switch between tasks with a customizable global keyboard shortcut. Your canvas and app collection are saved for each workspace, so you can return to the context you left behind.
+
+## Download & Installation
+
+Download the [latest macOS release](https://github.com/r-b-cheng/workspace-plus/releases/latest). The Universal DMG supports both Apple Silicon and Intel Macs.
+
+1. Open the DMG and drag Workspace Plus into Applications.
+2. Launch Workspace Plus. If macOS blocks the first launch, review the app in **System Settings → Privacy & Security**. The current release is ad hoc signed and is not Apple-notarized.
+3. To switch between external app windows, grant Workspace Plus permission in **System Settings → Privacy & Security → Accessibility**.
+
+## Development
+
+Built with Tauri, Rust, React, TypeScript, and Tailwind CSS.
+
+With Node.js, Rust, and the macOS development prerequisites installed:
+
+```bash
+npm ci
+npm run tauri dev
+```
+
+## Roadmap
+
+Optional Chrome tab and tab-group management is planned for a future release. Individual Chrome tabs are not currently bound to workspaces.
+
+## Feedback
+
+Ideas, bug reports, and feature requests are welcome in [GitHub Issues](https://github.com/r-b-cheng/workspace-plus/issues).
