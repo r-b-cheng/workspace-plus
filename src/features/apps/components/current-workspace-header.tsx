@@ -1,6 +1,7 @@
 import { Moon, Plus, Search, Sun } from 'lucide-react';
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 
+import { useTranslation, translate } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { useQuickSwitchStore } from '@/features/quick-switch';
 import { formatDisplayTime } from '@/lib/datetime';
@@ -19,6 +20,7 @@ const themeKey = 'workspace-plus.theme';
 const darkScheme = '(prefers-color-scheme: dark)';
 
 function ThemeButton() {
+  const t = useTranslation();
   const [theme, setTheme] = useState(() => window.localStorage.getItem(themeKey));
   const [systemDark, setSystemDark] = useState(() => Boolean(window.matchMedia?.(darkScheme).matches));
   const dark = theme ? theme === 'dark' : systemDark;
@@ -34,7 +36,7 @@ function ThemeButton() {
     return () => media?.removeEventListener('change', onChange);
   }, [theme]);
 
-  const label = dark ? '切换为浅色模式' : '切换为深色模式';
+  const label = dark ? t('切换为浅色模式') : t('切换为深色模式');
   return (
     <Button
       type="button"
@@ -57,13 +59,13 @@ function ThemeButton() {
 function saveStatusLabel(status: CanvasSaveStatus, lastSavedAt?: string | null) {
   switch (status) {
     case 'saving':
-      return '保存中…';
+      return translate('保存中…');
     case 'saved':
-      return lastSavedAt ? `已保存 · ${formatDisplayTime(lastSavedAt)}` : '已保存';
+      return lastSavedAt ? translate('已保存 · {value}', formatDisplayTime(lastSavedAt)) : translate('已保存');
     case 'save-failed':
-      return '保存失败';
+      return translate('保存失败');
     default:
-      return '白板就绪';
+      return translate('白板就绪');
   }
 }
 
@@ -75,6 +77,7 @@ export function CurrentWorkspaceHeader({
   lastSavedAt,
   onRetrySave,
 }: CurrentWorkspaceHeaderProps) {
+  const t = useTranslation();
   const openQuickSwitch = useQuickSwitchStore((state) => state.openPanel);
 
   return (
@@ -94,13 +97,13 @@ export function CurrentWorkspaceHeader({
               data-testid="retry-save-button"
               onClick={onRetrySave}
             >
-              重试
+              {t('重试')}
             </Button>
           )}
         </div>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-3">
-        {appsLoading && <span role="status" className="text-xs text-muted-foreground">正在加载资源…</span>}
+        {appsLoading && <span role="status" className="text-xs text-muted-foreground">{t('正在加载资源…')}</span>}
         <div className="glass flex h-10 items-center gap-px rounded-full bg-card/80 px-[5px] shadow-md">
           <ThemeButton />
           <Button
@@ -108,8 +111,8 @@ export function CurrentWorkspaceHeader({
             variant="ghost"
             size="icon"
             className="rounded-full"
-            aria-label="搜索与快速切换"
-            title="搜索与快速切换"
+            aria-label={t('搜索与快速切换')}
+            title={t('搜索与快速切换')}
             data-testid="quick-switch-open-button"
             onClick={openQuickSwitch}
           >
@@ -123,7 +126,7 @@ export function CurrentWorkspaceHeader({
             data-testid="add-app-button"
             onClick={onAddApp}
           >
-            <Plus className="size-[18px]" /> 关联资源
+            <Plus className="size-[18px]" /> {t('关联资源')}
           </Button>
         )}
       </div>

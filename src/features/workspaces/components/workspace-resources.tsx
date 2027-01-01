@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useState } from 'react';
 
+import { useTranslation } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { filterWorkspaceApps, WorkspaceAppCardGrid } from '@/features/apps/components/workspace-app-card-grid';
@@ -16,6 +17,7 @@ type WorkspaceResourcesProps = {
 };
 
 export function WorkspaceResources({ onClose, onAddApp, onRemoveApp }: WorkspaceResourcesProps) {
+  const t = useTranslation();
   const [query, setQuery] = useState('');
   const apps = useWorkspaceAppStore((state) => state.workspaceApps);
   const pendingIds = useWorkspaceAppStore((state) => state.pendingWorkspaceAppIds);
@@ -28,7 +30,7 @@ export function WorkspaceResources({ onClose, onAddApp, onRemoveApp }: Workspace
 
   return (
     <section
-      aria-label="管理关联资源"
+      aria-label={t('管理关联资源')}
       className="mx-4 mb-2 flex max-h-[38vh] shrink-0 flex-col gap-2 rounded-2xl border bg-card p-3 shadow-sm"
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
@@ -38,17 +40,17 @@ export function WorkspaceResources({ onClose, onAddApp, onRemoveApp }: Workspace
       }}
     >
       <div className="flex items-center gap-3">
-        <h2 className="shrink-0 text-sm font-semibold">关联资源 · {apps.length}</h2>
+        <h2 className="shrink-0 text-sm font-semibold">{t('关联资源 ·')} {apps.length}</h2>
         <Input
           autoFocus
           type="search"
-          aria-label="筛选关联资源"
+          aria-label={t('筛选关联资源')}
           data-testid="workspace-search-input"
-          placeholder="搜索软件、备注或窗口标题"
+          placeholder={t('搜索软件、备注或窗口标题')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <Button type="button" size="icon" variant="ghost" aria-label="关闭资源管理" onClick={onClose}>
+        <Button type="button" size="icon" variant="ghost" aria-label={t('关闭资源管理')} onClick={onClose}>
           <X />
         </Button>
       </div>
@@ -74,7 +76,7 @@ export function WorkspaceResources({ onClose, onAddApp, onRemoveApp }: Workspace
         )}
         {visibleApps.length === 0 && (
           <p className="p-2 text-sm text-muted-foreground">
-            {query ? '没有匹配的资源' : '点击「关联资源」添加应用'}
+            {query ? t('没有匹配的资源') : t('点击「关联资源」添加应用')}
           </p>
         )}
       </div>

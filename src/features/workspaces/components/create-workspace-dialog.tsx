@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 
+import { useTranslation } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -34,6 +35,7 @@ export function CreateWorkspaceDialog({
   onOpenChange,
   onSubmit,
 }: CreateWorkspaceDialogProps) {
+  const t = useTranslation();
   const [name, setName] = useState('');
   const [color, setColor] = useState<string>(DEFAULT_WORKSPACE_COLOR);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -52,7 +54,7 @@ export function CreateWorkspaceDialog({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!trimmedName) {
-      setNameError('请输入工作区名称');
+      setNameError(t('请输入工作区名称'));
       return;
     }
     setNameError(null);
@@ -64,18 +66,18 @@ export function CreateWorkspaceDialog({
       <DialogContent data-testid="create-workspace-dialog" className="sm:max-w-md">
         <form className="grid gap-4" onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>新建工作区</DialogTitle>
-            <DialogDescription>先填写名称即可创建。颜色可选，用来在侧栏区分工作区。</DialogDescription>
+            <DialogTitle>{t('新建工作区')}</DialogTitle>
+            <DialogDescription>{t('先填写名称即可创建。颜色可选，用来在侧栏区分工作区。')}</DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-2">
-            <Label htmlFor="create-workspace-name-input">工作区名称</Label>
+            <Label htmlFor="create-workspace-name-input">{t('工作区名称')}</Label>
             <Input
               id="create-workspace-name-input"
               data-testid="create-workspace-name-input"
               value={name}
               maxLength={120}
-              placeholder="例如：论文写作"
+              placeholder={t('例如：论文写作')}
               onChange={(event) => {
                 setName(event.target.value);
                 if (nameError && event.target.value.trim()) {
@@ -91,13 +93,13 @@ export function CreateWorkspaceDialog({
           </div>
 
           <div className="grid gap-2">
-            <Label>颜色</Label>
+            <Label>{t('颜色')}</Label>
             <div className="flex flex-wrap gap-2">
               {WORKSPACE_COLOR_PALETTE.map((item) => (
                 <button
                   key={item}
                   type="button"
-                  aria-label={`选择颜色 ${item}`}
+                  aria-label={t('选择颜色 {value}', item)}
                   data-testid={`create-workspace-color-${item}`}
                   className={cn(
                     'size-8 rounded-full border-2 border-transparent',
@@ -114,10 +116,10 @@ export function CreateWorkspaceDialog({
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              取消
+              {t('取消')}
             </Button>
             <Button type="submit" data-testid="create-workspace-submit" disabled={!canSubmit}>
-              {submitting ? '创建中…' : '创建工作区'}
+              {submitting ? t('创建中…') : t('创建工作区')}
             </Button>
           </DialogFooter>
         </form>

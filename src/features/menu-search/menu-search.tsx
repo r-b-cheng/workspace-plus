@@ -2,12 +2,18 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { AppWindow, ArrowUpRight, Folder, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
+import { useTranslation } from '@/lib/i18n';
 import { toAppApiError } from '@/features/api/tauri-client';
 import { userMessageForError } from '@/lib/errors';
 
 import { loadSearchData, openResult, searchResults, type SearchData, type SearchResult } from './results';
 
 export function MenuSearch() {
+  const t = useTranslation();
+  useEffect(() => {
+    document.title = t('搜索工作区和软件');
+  }, [t]);
+
   const input = useRef<HTMLInputElement>(null);
   const selected = useRef<HTMLButtonElement>(null);
   const generation = useRef(0);
@@ -30,7 +36,7 @@ export function MenuSearch() {
       const loaded = await loadSearchData();
       if (current === generation.current) setData(loaded);
     } catch {
-      if (current === generation.current) setError('无法加载工作区');
+      if (current === generation.current) setError(t('无法加载工作区'));
     }
   }
 
@@ -55,7 +61,7 @@ export function MenuSearch() {
     try {
       await getCurrentWindow().hide();
     } catch {
-      setError('无法关闭搜索窗口');
+      setError(t('无法关闭搜索窗口'));
     }
   }
 
@@ -93,7 +99,7 @@ export function MenuSearch() {
     }
   }
 
-  const warning = error || (data?.partial ? '部分软件未能加载' : '');
+  const warning = error || (data?.partial ? t('部分软件未能加载') : '');
   return (
     <main className="menu-search glass flex flex-col overflow-hidden" onKeyDown={handleKeyDown}>
       <div className="mx-3.5 flex h-9 shrink-0 items-center gap-2 rounded-lg bg-card px-3 ring-1 ring-input focus-within:ring-2 focus-within:ring-ring">
@@ -102,12 +108,12 @@ export function MenuSearch() {
           ref={input}
           autoFocus
           role="combobox"
-          aria-label="搜索工作区和软件"
+          aria-label={t('搜索工作区和软件')}
           aria-controls="results"
           aria-expanded={true}
           aria-activedescendant={results[index] ? `result-${index}` : undefined}
           className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          placeholder="搜索工作区和软件"
+          placeholder={t('搜索工作区和软件')}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -117,10 +123,10 @@ export function MenuSearch() {
       </div>
       {/* Keep Tab from the focused input on Close, even with the title above it. */}
       <header className="order-first flex shrink-0 items-center justify-between pt-2.5 pr-3 pb-2 pl-4">
-        <h1 className="text-base font-semibold">切换工作现场</h1>
+        <h1 className="text-base font-semibold">{t('切换工作现场')}</h1>
         <button
-          aria-label="关闭搜索"
-          title="关闭搜索 (Esc)"
+          aria-label={t('关闭搜索')}
+          title={t('关闭搜索 (Esc)')}
           onClick={() => void dismiss()}
           className="grid size-6 place-items-center rounded-full hover:bg-(--soft)"
         >
@@ -131,17 +137,17 @@ export function MenuSearch() {
         <div role="alert" className="flex shrink-0 justify-between gap-2 px-4 pt-2 text-sm text-destructive">
           {warning}
           <button disabled={busy} onClick={() => void refresh()} className="shrink-0 text-primary">
-            重新加载
+            {t('重新加载')}
           </button>
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
         {!results.length && !warning && (
           <p role="status" className="py-10 text-center text-sm text-muted-foreground">
-            {!data ? '正在加载…' : data.workspaces.length ? '没有匹配的工作区或软件' : '在主窗口创建工作区后即可搜索'}
+            {!data ? t('正在加载…') : data.workspaces.length ? t('没有匹配的工作区或软件') : t('在主窗口创建工作区后即可搜索')}
           </p>
         )}
-        <div id="results" role="listbox" aria-label="搜索结果">
+        <div id="results" role="listbox" aria-label={t('搜索结果')}>
           {results.map((result, i) => {
             const Icon = result.app ? AppWindow : Folder;
             return (
@@ -167,7 +173,7 @@ export function MenuSearch() {
                   </span>
                 )}
                 <span className="shrink-0 text-[13px] text-muted-foreground group-aria-selected:text-inherit">
-                  {result.actionLabel}
+                  {t(result.actionLabel)}
                 </span>
               </button>
             );
@@ -175,9 +181,9 @@ export function MenuSearch() {
         </div>
       </div>
       <footer className="flex h-9 shrink-0 items-center justify-between border-t px-4 text-xs">
-        <span className="text-muted-foreground">{busy ? '正在打开…' : '↑ ↓ 选择　↵ 打开'}</span>
+        <span className="text-muted-foreground">{busy ? t('正在打开…') : t('↑ ↓ 选择　↵ 打开')}</span>
         <button disabled={busy} onClick={() => void open()} className="flex items-center gap-1 text-primary hover:underline">
-          打开主窗口 <ArrowUpRight className="size-3.5" aria-hidden />
+          {t('打开主窗口')} <ArrowUpRight className="size-3.5" aria-hidden />
         </button>
       </footer>
     </main>

@@ -1,5 +1,6 @@
 import { Plus, SlidersHorizontal } from 'lucide-react';
 
+import { useTranslation } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { WorkspaceList } from '@/features/workspaces/components/workspace-list';
 import { cn } from '@/lib/cn';
@@ -20,9 +21,10 @@ export function WorkspaceSidebar({
   onSelect,
   onSettings,
 }: WorkspaceSidebarProps) {
+  const t = useTranslation();
   return (
     <aside
-      aria-label="工作区"
+      aria-label={t('工作区')}
       data-testid="workspace-sidebar"
       className={cn(
         'glass z-10 my-2.5 ml-2.5 flex w-[88px] shrink-0 flex-col items-center rounded-[22px] px-[6px] py-3',
@@ -38,8 +40,8 @@ export function WorkspaceSidebar({
         size="icon"
         className="mt-1 rounded-full"
         data-testid="create-workspace-button"
-        aria-label="新建工作区"
-        title="新建工作区"
+        aria-label={t('新建工作区')}
+        title={t('新建工作区')}
         onClick={onCreate}
       >
         <Plus className="size-[22px]" />
@@ -50,11 +52,11 @@ export function WorkspaceSidebar({
         size="icon"
         className="mt-auto rounded-full"
         data-testid="workspace-settings-button"
-        title="设置"
+        title={t('设置')}
         onClick={onSettings}
       >
         <SlidersHorizontal className="size-5" />
-        <span className="sr-only">设置</span>
+        <span className="sr-only">{t('设置')}</span>
       </Button>
     </aside>
   );

@@ -1,3 +1,4 @@
+import { translate } from '@/lib/i18n';
 import type { CommandError } from '@/lib/types';
 
 export type ApiInvokeFn = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
@@ -90,7 +91,7 @@ export function normalizeTauriError(error: unknown): CommandError & { details?: 
     return { code: 'Internal', message: error.message, details: error };
   }
 
-  return { code: 'Internal', message: '未知错误', details: error };
+  return { code: 'Internal', message: translate('未知错误'), details: error };
 }
 
 export function toAppApiError(error: unknown): AppApiError {

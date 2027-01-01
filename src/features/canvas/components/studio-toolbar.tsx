@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyEvent } from 'react';
 
+import { useTranslation } from '@/lib/i18n';
 import type { CanvasDrawingTool } from '@/lib/types';
 import { isTypingTarget } from '../clipboard-images';
 import { useCanvasStore } from '../store/canvas-store';
@@ -32,6 +33,7 @@ const shapes = [
 export function StudioToolbar({
   disabled, count, canUndo, hand, onHand, onCreate, onImages, onLayout, onReset, onFit,
 }: ToolbarProps) {
+  const t = useTranslation();
   const tool = useCanvasStore((state) => state.drawingTool);
   const setTool = useCanvasStore((state) => state.setDrawingTool);
   const workspaceId = useCanvasStore(state => disabled ? null : state.workspaceId);
@@ -128,24 +130,24 @@ export function StudioToolbar({
   const active = hand ? 'hand' : tool;
   const shape = shapes.find(([name]) => name === active);
   const actions = [
-    { id: 'select', label: '选择', icon: MousePointer2, key: 'V', pressed: active === 'select', run: () => choose('select') },
-    { id: 'hand', label: '抓手', icon: Hand, key: 'H', pressed: hand, run: () => choose('hand') },
-    { id: 'pen', label: '画笔', icon: Pencil, key: 'P', pressed: active === 'pen', run: () => choose('pen') },
-    { id: 'sticky', label: '添加便签', icon: StickyNote, key: 'N', run: () => onCreate('sticky') },
-    { id: 'todo', label: '添加清单', icon: ListChecks, run: () => onCreate('todo') },
-    { id: 'text', label: '文本', icon: Type, key: 'T', pressed: active === 'text', run: () => choose('text') },
+    { id: 'select', label: t('选择'), icon: MousePointer2, key: 'V', pressed: active === 'select', run: () => choose('select') },
+    { id: 'hand', label: t('抓手'), icon: Hand, key: 'H', pressed: hand, run: () => choose('hand') },
+    { id: 'pen', label: t('画笔'), icon: Pencil, key: 'P', pressed: active === 'pen', run: () => choose('pen') },
+    { id: 'sticky', label: t('添加便签'), icon: StickyNote, key: 'N', run: () => onCreate('sticky') },
+    { id: 'todo', label: t('添加清单'), icon: ListChecks, run: () => onCreate('todo') },
+    { id: 'text', label: t('文本'), icon: Type, key: 'T', pressed: active === 'text', run: () => choose('text') },
     {
-      id: 'shapes', label: '形状', icon: shape?.[2] ?? Shapes, pressed: !!shape,
+      id: 'shapes', label: t('形状'), icon: shape?.[2] ?? Shapes, pressed: !!shape,
       run: () => setMenu(menu === 'shapes' ? null : 'shapes'),
     },
-    { id: 'markdown', label: '新建 Markdown', icon: FilePlus2, run: () => onCreate('markdown') },
-    { id: 'image', label: '插入图片', icon: ImagePlus, run: () => fileInput.current?.click() },
+    { id: 'markdown', label: t('新建 Markdown'), icon: FilePlus2, run: () => onCreate('markdown') },
+    { id: 'image', label: t('插入图片'), icon: ImagePlus, run: () => fileInput.current?.click() },
   ];
   return (
     <div
       className="studio-toolbar studio-glass"
       role="group"
-      aria-label="画布工具"
+      aria-label={t('画布工具')}
       data-testid="canvas-drawing-tools"
       ref={toolbar}
       onKeyDownCapture={(event) => {
@@ -191,8 +193,8 @@ export function StudioToolbar({
       />
       <button
         type="button"
-        aria-label="白板更多操作"
-        title="更多操作"
+        aria-label={t('白板更多操作')}
+        title={t('更多操作')}
         aria-haspopup="menu"
         aria-expanded={menu === 'more'}
         data-testid="whiteboard-more-button"
@@ -218,7 +220,7 @@ export function StudioToolbar({
         <div
           className="studio-menu studio-glass"
           role="menu"
-          aria-label={menu === 'more' ? '更多操作' : '形状'}
+          aria-label={menu === 'more' ? t('更多操作') : t('形状')}
           onKeyDown={onMenuKey}
           onClick={(event) => {
             if ((event.target as Element).closest('[role=menuitem]')) closeMenu();
@@ -226,24 +228,24 @@ export function StudioToolbar({
         >
           {menu === 'more' ? (
             <>
-              <span>当前任务 · 关联资源 {count}</span>
+              <span>{t('当前任务 · 关联资源')} {count}</span>
               <button type="button" role="menuitem" disabled={!count} aria-keyshortcuts="Meta+Shift+K" onClick={() => onLayout(false)}>
-                <LayoutGrid />整理资源卡片<kbd aria-hidden>⇧⌘K</kbd>
+                <LayoutGrid />{t('整理资源卡片')}<kbd aria-hidden>⇧⌘K</kbd>
               </button>
               <button type="button" role="menuitem" disabled={!canUndo} onClick={() => onLayout(true)}>
-                <Undo2 />撤销上次整理
+                <Undo2 />{t('撤销上次整理')}
               </button>
               <hr />
-              <span>画布视图</span>
+              <span>{t('画布视图')}</span>
               <button type="button" role="menuitem" aria-keyshortcuts="0" onClick={onReset}>
-                <Focus />重置视图<kbd aria-hidden>0</kbd>
+                <Focus />{t('重置视图')}<kbd aria-hidden>0</kbd>
               </button>
-              <button type="button" role="menuitem" data-testid="whiteboard-fit-view" onClick={onFit}><Maximize />适应画布</button>
-              <button type="button" role="menuitem" data-testid="whiteboard-add-image" onClick={() => fileInput.current?.click()}><ImagePlus />添加图片</button>
+              <button type="button" role="menuitem" data-testid="whiteboard-fit-view" onClick={onFit}><Maximize />{t('适应画布')}</button>
+              <button type="button" role="menuitem" data-testid="whiteboard-add-image" onClick={() => fileInput.current?.click()}><ImagePlus />{t('添加图片')}</button>
             </>
           ) : shapes.map(([name, label, Icon]) => (
             <button key={name} type="button" role="menuitem" data-testid={`canvas-tool-${name}`} onClick={() => choose(name)}>
-              <Icon />{label}
+              <Icon />{t(label)}
             </button>
           ))}
         </div>

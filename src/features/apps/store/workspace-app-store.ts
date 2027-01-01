@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import { translate } from '@/lib/i18n';
 import { appApi } from '@/features/api/app-api';
 import { windowApi } from '@/features/api/window-api';
 import { AppApiError } from '@/features/api/tauri-client';
@@ -80,7 +81,7 @@ function toCommandError(error: unknown): CommandError {
   if (error instanceof AppApiError) {
     return { code: error.code, message: userMessageForError(error) };
   }
-  return { code: 'Internal', message: '操作失败，请重试。' };
+  return { code: 'Internal', message: translate('操作失败，请重试。') };
 }
 
 function toRawCommandError(error: unknown): CommandError {

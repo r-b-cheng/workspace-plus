@@ -157,7 +157,9 @@
 .studio-menu {
   bottom: calc(100% + 10px);
   right: 0;
-  width: min(254px, 92cqw);
+  width: max-content;
+  min-width: min(254px, 92cqw);
+  max-width: 92cqw;
   max-height: calc(100dvh - 146px);
   overflow: auto;
   flex-direction: column;

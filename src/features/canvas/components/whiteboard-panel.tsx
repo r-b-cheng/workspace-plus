@@ -30,6 +30,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 
+import { useTranslation, translate } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { DrawingLayer, type DrawingLayerHandle } from '@/features/canvas/components/drawing-layer';
 import { ImageCardNode } from '@/features/canvas/components/image-card-node';
@@ -77,6 +78,7 @@ export function WhiteboardPanel(props: WhiteboardPanelProps) {
 }
 
 function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, previewActive = false, resourcesReady = true, ...actions }: WhiteboardPanelProps) {
+  const t = useTranslation();
   const apps = useMemo(() => appsForCanvas(workspaceId, workspaceApps), [workspaceId, workspaceApps]);
   const appIds = useMemo(() => [...apps.keys()], [apps]);
   const [hand, setHand] = useState(false);
@@ -111,12 +113,12 @@ function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, preview
 
   function layout(undo: boolean) {
     if (!appIds.length) {
-      setNotice('当前任务还没有关联资源');
+      setNotice(t('当前任务还没有关联资源'));
       return;
     }
     const moved = canvasRef.current?.layout(undo);
-    if (undo) setNotice('已恢复整理前的位置');
-    else setNotice(moved ? `已整理 ${appIds.length} 张资源卡片` : '资源卡片已整齐排列');
+    if (undo) setNotice(t('已恢复整理前的位置'));
+    else setNotice(moved ? t('已整理 {value} 张资源卡片', appIds.length) : t('资源卡片已整齐排列'));
   }
 
   return (
@@ -163,11 +165,11 @@ function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, preview
       ) : workspaceId ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
           {canvasLoading || !storeWorkspaceId ? (
-            <p role="status">正在加载白板…</p>
+            <p role="status">{t('正在加载白板…')}</p>
           ) : (
             <>
               <p role="alert">
-                {workspaceId === storeWorkspaceId ? '白板加载失败。' : '当前工作区的白板尚未加载。'}
+                {workspaceId === storeWorkspaceId ? t('白板加载失败。') : t('当前工作区的白板尚未加载。')}
                 {canvasError?.message}
               </p>
               <Button
@@ -176,18 +178,18 @@ function TaskPanel({ workspaceId, workspaceName, workspaceApps = noApps, preview
                 data-testid="retry-load-canvas-button"
                 onClick={() => void loadCanvas(workspaceId)}
               >
-                重新加载白板
+                {t('重新加载白板')}
               </Button>
             </>
           )}
         </div>
       ) : (
         <div className="flex flex-1 flex-col justify-center gap-2 p-6 text-sm text-muted-foreground">
-          <p className="m-0 font-medium text-foreground">还没有工作区</p>
+          <p className="m-0 font-medium text-foreground">{t('还没有工作区')}</p>
           <p className="m-0">
             {workspaceName
-              ? `「${workspaceName}」的白板会显示在这里。`
-              : '创建工作区后，这里会作为当前工作区的记录空间。不会在中间区域嵌入外部软件。'}
+              ? t('「{value}」的白板会显示在这里。', workspaceName)
+              : t('创建工作区后，这里会作为当前工作区的记录空间。不会在中间区域嵌入外部软件。')}
           </p>
         </div>
       )}
@@ -215,6 +217,7 @@ type WorkspaceCanvasProps = {
 
 const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
   function WorkspaceCanvas({ workspaceId, appIds, hand, previewActive, resourcesReady, onAddApp, onNote }, ref) {
+  const t = useTranslation();
   const storeWorkspaceId = useCanvasStore((state) => state.workspaceId);
   const productNodes = useCanvasStore((state) => state.nodes);
   const productEdges = useCanvasStore((state) => state.edges);
@@ -487,7 +490,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
         success = true;
       } catch {
         if (isCurrentCanvas()) {
-          useCanvasStore.setState({ canvasError: { code: 'Validation', message: '无法读取剪贴板图片，请重新粘贴。' } });
+          useCanvasStore.setState({ canvasError: { code: 'Validation', message: translate('无法读取剪贴板图片，请重新粘贴。') } });
         }
       } finally {
         finishRead(success);
@@ -592,7 +595,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
         {heading && (
           <ViewportPortal>
             <div className="studio-heading" style={heading}>
-              <Paperclip size={17} /> 关联资源 <span>{resources.length}</span>
+              <Paperclip size={17} /> {t('关联资源')} <span>{resources.length}</span>
             </div>
           </ViewportPortal>
         )}
@@ -601,8 +604,8 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
       </ReactFlow>
       {!canvasLoading && nodes.length === 0 && scene.elements.length === 0 ? (
         <div className="studio-empty">
-          <button type="button" onClick={onNote}><Plus size={17} />添加第一张便签</button>
-          {onAddApp && <button type="button" onClick={onAddApp}><Paperclip size={16} />关联资源</button>}
+          <button type="button" onClick={onNote}><Plus size={17} />{t('添加第一张便签')}</button>
+          {onAddApp && <button type="button" onClick={onAddApp}><Paperclip size={16} />{t('关联资源')}</button>}
         </div>
       ) : null}
     </div>
@@ -610,15 +613,16 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
 });
 
 function ZoomControls({ onFit }: { onFit: () => void }) {
+  const t = useTranslation();
   const { zoomIn, zoomOut } = useReactFlow();
   const { zoom } = useViewport();
   return (
-    <div className="studio-zoom studio-glass nopan nodrag" role="group" aria-label="画布视图">
-      <button type="button" aria-label="缩小" disabled={zoom <= MIN_ZOOM} onClick={() => void zoomOut()}><Minus /></button>
+    <div className="studio-zoom studio-glass nopan nodrag" role="group" aria-label={t('画布视图')}>
+      <button type="button" aria-label={t('缩小')} disabled={zoom <= MIN_ZOOM} onClick={() => void zoomOut()}><Minus /></button>
       <span>{Math.round(zoom * 100)}%</span>
-      <button type="button" aria-label="放大" disabled={zoom >= MAX_ZOOM} onClick={() => void zoomIn()}><Plus /></button>
+      <button type="button" aria-label={t('放大')} disabled={zoom >= MAX_ZOOM} onClick={() => void zoomIn()}><Plus /></button>
       <i />
-      <button type="button" aria-label="适合窗口" onClick={onFit}><Maximize /></button>
+      <button type="button" aria-label={t('适合窗口')} onClick={onFit}><Maximize /></button>
     </div>
   );
 }

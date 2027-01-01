@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 
+import { useTranslation } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -29,6 +30,7 @@ export function RenameWorkspaceDialog({
   onOpenChange,
   onSubmit,
 }: RenameWorkspaceDialogProps) {
+  const t = useTranslation();
   const [name, setName] = useState(currentName);
 
   useEffect(() => {
@@ -53,11 +55,11 @@ export function RenameWorkspaceDialog({
       <DialogContent data-testid="rename-workspace-dialog" className="sm:max-w-md">
         <form className="grid gap-4" onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>重命名工作区</DialogTitle>
-            <DialogDescription>只修改本产品中的工作区名称，不影响外部软件。</DialogDescription>
+            <DialogTitle>{t('重命名工作区')}</DialogTitle>
+            <DialogDescription>{t('只修改本产品中的工作区名称，不影响外部软件。')}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
-            <Label htmlFor="rename-workspace-name-input">工作区名称</Label>
+            <Label htmlFor="rename-workspace-name-input">{t('工作区名称')}</Label>
             <Input
               id="rename-workspace-name-input"
               data-testid="rename-workspace-name-input"
@@ -69,10 +71,10 @@ export function RenameWorkspaceDialog({
           {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              取消
+              {t('取消')}
             </Button>
             <Button type="submit" data-testid="rename-workspace-submit" disabled={!canSubmit}>
-              {submitting ? '保存中…' : '保存'}
+              {submitting ? t('保存中…') : t('保存')}
             </Button>
           </DialogFooter>
         </form>

@@ -1,20 +1,21 @@
+import { translate } from '@/lib/i18n';
 import { ERROR_CODES } from '@/lib/errors';
 import type { WorkspaceApp, WorkspaceAppStatus, WorkspaceAppWindowStatus } from '@/lib/types';
 
 export function workspaceAppStatusLabel(status: WorkspaceAppStatus): string {
   switch (status) {
     case 'launching':
-      return '启动中';
+      return translate('启动中');
     case 'running':
-      return '运行中';
+      return translate('运行中');
     case 'closed':
-      return '当前任务没有可用窗口';
+      return translate('当前任务没有可用窗口');
     case 'launchFailed':
-      return '启动失败';
+      return translate('启动失败');
     case 'focusFailed':
-      return '聚焦失败';
+      return translate('聚焦失败');
     default:
-      return '未启动';
+      return translate('未启动');
   }
 }
 
@@ -53,5 +54,5 @@ export function canPreviewWorkspaceApp(app: Pick<WorkspaceApp, 'status'>): boole
 }
 
 export function workspaceAppWindowStatusLabel(status: WorkspaceAppWindowStatus): string {
-  return status === 'closed' ? '已关闭' : '运行中';
+  return status === 'closed' ? translate('已关闭') : translate('运行中');
 }

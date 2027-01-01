@@ -1,5 +1,6 @@
 import { emit } from '@tauri-apps/api/event';
 
+import type { Message } from '@/lib/i18n';
 import { appApi } from '@/features/api/app-api';
 import { callCommand, toAppApiError } from '@/features/api/tauri-client';
 import { workspaceApi } from '@/features/api/workspace-api';
@@ -16,7 +17,7 @@ export type SearchData = {
 export type SearchResult = {
   workspace: Workspace;
   title: string;
-  actionLabel: string;
+  actionLabel: Message;
   app?: { id: string; installedAppId: string; focus: boolean };
 };
 

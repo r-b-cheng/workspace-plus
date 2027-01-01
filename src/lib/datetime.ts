@@ -1,6 +1,8 @@
+import { currentLanguage, translate } from '@/lib/i18n';
+
 export function formatDisplayTime(value?: string): string {
   if (!value) {
-    return '尚未更新';
+    return translate('尚未更新');
   }
 
   const date = new Date(value);
@@ -8,7 +10,7 @@ export function formatDisplayTime(value?: string): string {
     return value;
   }
 
-  return new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(currentLanguage(), {
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',

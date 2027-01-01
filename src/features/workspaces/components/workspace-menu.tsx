@@ -1,6 +1,7 @@
 import { Check, ChevronDown, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
+import { useTranslation } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import type { Workspace } from '@/lib/types';
 import { DEFAULT_WORKSPACE_COLOR } from '@/lib/workspace-colors';
@@ -24,6 +25,7 @@ export function WorkspaceMenu({
   onRename,
   onDelete,
 }: WorkspaceMenuProps) {
+  const t = useTranslation();
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -112,10 +114,10 @@ export function WorkspaceMenu({
               data-testid="manage-resources-button"
               onClick={onManageResources}
             >
-              <Paperclip /> 管理关联资源
+              <Paperclip /> {t('管理关联资源')}
             </Button>
             <Button type="button" variant="ghost" className="justify-start" onClick={onCreate}>
-              <Plus /> 新建工作区
+              <Plus /> {t('新建工作区')}
             </Button>
             <Button
               type="button"
@@ -124,7 +126,7 @@ export function WorkspaceMenu({
               data-testid={`workspace-rename-${workspace.id}`}
               onClick={() => onRename(workspace.id)}
             >
-              <Pencil /> 重命名
+              <Pencil /> {t('重命名')}
             </Button>
             <Button
               type="button"
@@ -133,7 +135,7 @@ export function WorkspaceMenu({
               data-testid={`workspace-delete-${workspace.id}`}
               onClick={() => onDelete(workspace.id)}
             >
-              <Trash2 /> 删除工作区
+              <Trash2 /> {t('删除工作区')}
             </Button>
           </div>
         </div>

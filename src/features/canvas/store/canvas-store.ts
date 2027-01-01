@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Edge, Node } from '@xyflow/react';
 
+import { translate } from '@/lib/i18n';
 import { canvasApi } from '@/features/api/canvas-api';
 import { AppApiError } from '@/features/api/tauri-client';
 import {
@@ -144,7 +145,7 @@ function toCommandError(error: unknown): CommandError {
   if (error instanceof Error && error.message) {
     return { code: 'Internal', message: error.message };
   }
-  return { code: 'Internal', message: '操作失败，请重试。' };
+  return { code: 'Internal', message: translate('操作失败，请重试。') };
 }
 
 function clearSaveTimer() {
@@ -246,7 +247,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
         return;
       }
       if (canvas.workspaceId !== workspaceId) {
-        throw new Error('白板与当前工作区不匹配，请重试。');
+        throw new Error(translate('白板与当前工作区不匹配，请重试。'));
       }
       const draft = get();
       const scene = normalizeCanvasScene(canvas.scene);
@@ -310,7 +311,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       id: cryptoRandomId(),
       workspaceId,
       nodeType: kind,
-      title: kind === 'markdown' ? '笔记' : '',
+      title: kind === 'markdown' ? translate('笔记') : '',
       contentMarkdown: kind === 'todo' ? '- [ ] ' : '',
       metadataJson: kind === 'markdown' ? undefined : JSON.stringify({ kind: 'studio-card' }),
       x: position?.x ?? 72 + get().nodes.length * 20,
@@ -574,7 +575,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
     const seq = canvasRequestSeq;
     const stillActive = () => seq === canvasRequestSeq && hasHydratedCanvas(get());
     if (!isImageFile(file)) {
-      set({ canvasError: { code: 'Validation', message: '只支持图片文件。' } });
+      set({ canvasError: { code: 'Validation', message: translate('只支持图片文件。') } });
       return null;
     }
     const finishImport = beginImageImport();
@@ -601,7 +602,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
         id: cryptoRandomId(),
         workspaceId,
         nodeType: 'image',
-        title: file.name || '图片',
+        title: file.name || translate('图片'),
         assetId: asset.id,
         x: position?.x ?? 96,
         y: position?.y ?? 96,
@@ -683,7 +684,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
           return;
         }
         if (canvas.workspaceId !== workspaceId) {
-          throw new Error('白板与当前工作区不匹配，请重试。');
+          throw new Error(translate('白板与当前工作区不匹配，请重试。'));
         }
         if (dirtyRevision !== revision) {
           set({
