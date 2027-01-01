@@ -4,6 +4,8 @@
 //! parsing, path checks, opaque ids, and permission copy. Native `open` /
 //! window / Accessibility calls live behind `cfg(target_os = "macos")`.
 
+#[cfg(any(test, target_os = "macos"))]
+mod focus;
 mod logic;
 mod plist;
 

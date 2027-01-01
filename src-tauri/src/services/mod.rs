@@ -562,10 +562,8 @@ impl AppService {
         );
         hint.exclude_window_ids = exclude_window_ids;
 
-        let windows = match self.adapter.list_windows(&self.desktop_request()?) {
-            Ok(windows) => windows,
-            Err(_) => Vec::new(),
-        };
+        // A failed desktop query cannot establish that a binding has closed.
+        let windows = self.adapter.list_windows(&self.desktop_request()?)?;
         let target = pick_focus_window(&windows, &hint);
 
         let Some(target) = target else {
