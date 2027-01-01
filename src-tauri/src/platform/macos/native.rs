@@ -495,8 +495,12 @@ fn raise_window(pid: u32, target: Target<'_>, restored: &mut bool) -> Result<(),
         AXUIElementCopyAttributeValue(element, minimized_attr.as_ptr(), &mut minimized_value)
     };
     let minimized = OwnedCf::from_create(minimized_value);
-    if !matches!(min_err, -25205 | -25212) {
+    // Unsupported is permanent. No value during an animation needs a fresh AX element.
+    if min_err != -25205 {
         ax_success(min_err)?;
+        if minimized.is_none() {
+            return Err(FocusError::Retry);
+        }
     }
     focus_selected(
         minimized

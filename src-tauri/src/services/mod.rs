@@ -679,13 +679,11 @@ impl AppService {
                     .find(|item| item.id == workspace_app_id)
                     .ok_or_else(|| AppError::not_found("workspace app not found"))
             }
-            Err(err) if err.code.as_str() == "WindowClosed" => {
-                self.focus_sibling_or_close(
-                    workspace_app_id,
-                    &workspace_id,
-                    Some(target.native_window_id.as_str()),
-                )
-            }
+            Err(err) if err.code.as_str() == "WindowClosed" => self.focus_sibling_or_close(
+                workspace_app_id,
+                &workspace_id,
+                Some(target.native_window_id.as_str()),
+            ),
             Err(err) if err.code.as_str() == "FocusDenied" => {
                 let mut conn = self.lock_db()?;
                 let tx = conn.transaction()?;

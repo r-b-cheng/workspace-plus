@@ -83,7 +83,7 @@ pub(super) fn focus_bound_window(
 
     // Re-read both APIs during the Dock animation. Never revalidate through
     // discovery, which deliberately filters unnamed offscreen windows.
-    const RETRIES: usize = 6;
+    const RETRIES: usize = 10;
     for attempt in 0..=RETRIES {
         if attempt > 0 {
             std::thread::sleep(Duration::from_millis(60));
@@ -194,18 +194,18 @@ mod tests {
                     Some(0)
                 );
                 focus_selected(
-                    attempts <= 2,
+                    attempts <= 6,
                     restored,
                     || {
                         assert_eq!(attempts, 1, "restore once during the animation");
                         0
                     },
                     || {
-                        assert!(attempts > 2, "never activate while minimized");
-                        if attempts == 3 {
-                            ax_success(-25204)
-                        } else {
-                            Ok(())
+                        assert!(attempts > 6, "never activate while minimized");
+                        match attempts {
+                            7 => ax_success(-25204),
+                            8 => ax_success(-25212),
+                            _ => Ok(()),
                         }
                     },
                 )
@@ -213,7 +213,7 @@ mod tests {
         )
         .unwrap();
         assert!(result.focused && result.restored);
-        assert_eq!(attempts, 4);
+        assert_eq!(attempts, 9);
     }
 
     #[test]
