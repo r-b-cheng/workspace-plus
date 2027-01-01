@@ -1,6 +1,6 @@
 //! Window identity and retry policy shared by native focus and simulated desktops.
-use std::collections::HashSet;
-use std::time::Duration;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use super::logic::{
     closed_window_error, decode_macos_window_id, encode_macos_window_id,
@@ -147,6 +147,64 @@ pub(super) fn focus_bound_window(
     Err(denied())
 }
 
+/// Probe only bound processes whose entire known window set is offscreen.
+/// A failed AX read, a live window, or a different set resets the observation.
+pub(super) fn empty_offscreen_sets(
+    windows: &[DesktopWindow],
+    bound: &HashSet<String>,
+    mut ax_empty: impl FnMut(u32) -> bool,
+) -> HashMap<u32, HashSet<String>> {
+    let mut candidates = HashMap::new();
+    for entry in windows {
+        if !entry.onscreen && bound.contains(&entry.window.native_window_id) {
+            if let Some(pid) = entry.window.process_id {
+                candidates.insert(pid, HashSet::new());
+            }
+        }
+    }
+    for entry in windows {
+        let Some(pid) = entry.window.process_id else {
+            continue;
+        };
+        if entry.onscreen {
+            candidates.remove(&pid);
+        } else if let Some(ids) = candidates.get_mut(&pid) {
+            ids.insert(entry.window.native_window_id.clone());
+        }
+    }
+    candidates.retain(|pid, _| ax_empty(*pid));
+    candidates
+}
+
+#[derive(Default)]
+pub(super) struct EmptySamples {
+    previous: HashMap<u32, HashSet<String>>,
+    sampled_at: Option<Instant>,
+}
+
+impl EmptySamples {
+    pub fn observe(
+        &mut self,
+        current: HashMap<u32, HashSet<String>>,
+        now: Instant,
+    ) -> HashSet<String> {
+        let mut closed = HashSet::new();
+        if self
+            .sampled_at
+            .is_some_and(|last| now.duration_since(last) >= Duration::from_millis(600))
+        {
+            for (pid, ids) in &current {
+                if self.previous.get(pid) == Some(ids) {
+                    closed.extend(ids.iter().cloned());
+                }
+            }
+        }
+        self.previous = current;
+        self.sampled_at = Some(now);
+        closed
+    }
+}
+
 /// Keep confirmed CG remnants out of discovery until they disappear or
 /// return onscreen. `tracked` is the snapshot taken before the desktop query.
 pub(super) fn filter_closed_windows(
@@ -221,6 +279,37 @@ mod tests {
             },
             redacted: true,
         }
+    }
+
+    #[test]
+    fn watchdog_requires_consecutive_empty_reads_for_the_same_bound_set() {
+        let id = encode_macos_window_id(42, 99);
+        let bound = HashSet::from([id.clone()]);
+        let mut samples = EmptySamples::default();
+        let start = Instant::now();
+        let sample =
+            |windows: &[DesktopWindow], empty| empty_offscreen_sets(windows, &bound, |_| empty);
+        let mut visible = notes(115);
+        visible.onscreen = true;
+        assert!(empty_offscreen_sets(&[notes(99), visible], &bound, |_| panic!()).is_empty());
+        assert!(empty_offscreen_sets(&[notes(88)], &bound, |_| panic!()).is_empty());
+        for (tick, observation) in [
+            sample(&[notes(99)], true),
+            sample(&[notes(99)], false),
+            sample(&[notes(99), notes(115)], true),
+            sample(&[notes(99)], true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(samples
+                .observe(observation, start + Duration::from_secs(tick as u64))
+                .is_empty());
+        }
+        assert_eq!(
+            samples.observe(sample(&[notes(99)], true), start + Duration::from_secs(4)),
+            bound
+        );
     }
 
     #[test]

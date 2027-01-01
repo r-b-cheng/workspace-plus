@@ -373,7 +373,17 @@ impl AppService {
         if ids.is_empty() {
             return Ok(());
         }
-        let Ok(desktop) = self.adapter.list_windows(&self.desktop_request()?) else {
+        let request = self.desktop_request()?;
+        #[cfg(target_os = "macos")]
+        let request = {
+            let mut request = request;
+            let closed = storage::closed_macos_window_ids(&*self.lock_db()?)?;
+            request.closed_ids = closed.into_iter()
+                .filter(|id| !request.bound_ids.contains(id))
+                .collect();
+            request
+        };
+        let Ok(desktop) = self.adapter.list_windows(&request) else {
             // Failed enumeration cannot prove that a bound window disappeared.
             return Ok(());
         };
@@ -549,7 +559,9 @@ impl AppService {
             return Ok(preview_gone);
         }
 
-        let desktop = match self.adapter.list_windows(&self.desktop_request()?) {
+        let mut request = self.desktop_request()?;
+        request.watchdog = true;
+        let desktop = match self.adapter.list_windows(&request) {
             Ok(windows) => windows,
             Err(_) => return Ok(preview_gone),
         };

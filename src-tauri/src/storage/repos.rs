@@ -717,6 +717,19 @@ pub fn native_window_bound_external_ids(
     collect_rows(rows)
 }
 
+#[cfg(target_os = "macos")]
+pub fn closed_macos_window_ids(conn: &Connection) -> Result<Vec<String>, AppError> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT nw.external_window_id FROM native_windows nw
+         JOIN workspace_apps wa ON wa.id = nw.workspace_app_id
+         WHERE wa.deleted_at IS NULL AND wa.status = 'window_closed'
+           AND nw.deleted_at IS NULL AND nw.status = 'closed'
+           AND nw.external_window_id LIKE 'macwin:%'",
+    )?;
+    let rows = stmt.query_map([], |row| row.get(0))?;
+    collect_rows(rows)
+}
+
 pub fn native_window_get_binding(
     conn: &Connection,
     id: &str,

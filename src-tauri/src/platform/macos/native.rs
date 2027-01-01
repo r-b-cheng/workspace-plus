@@ -241,6 +241,34 @@ fn process_path_for_pid(pid: u32) -> Option<String> {
     }
 }
 
+pub(super) fn list_workspace_windows(
+    request: &crate::platform::ListWindowsRequest,
+) -> Result<Vec<PlatformWindow>, PlatformError> {
+    use super::focus::{empty_offscreen_sets, EmptySamples};
+    static SAMPLES: LazyLock<Mutex<EmptySamples>> = LazyLock::new(Mutex::default);
+
+    if !request.closed_ids.is_empty() {
+        closed_windows().extend(request.closed_ids.iter().cloned());
+    }
+    if !request.watchdog {
+        return list_windows_including_bound(&request.bound_ids);
+    }
+
+    let mut windows = desktop_windows(&request.bound_ids, true)?;
+    let empty = empty_offscreen_sets(&windows, &request.bound_ids, |pid| {
+        matches!(ax_windows(pid, true), Err(FocusError::EmptyWindows))
+    });
+    let closed = SAMPLES
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .observe(empty, Instant::now());
+    if !closed.is_empty() {
+        windows.retain(|entry| !closed.contains(&entry.window.native_window_id));
+        closed_windows().extend(closed);
+    }
+    Ok(windows.into_iter().map(|entry| entry.window).collect())
+}
+
 pub fn list_top_level_windows() -> Result<Vec<PlatformWindow>, PlatformError> {
     list_windows_including_bound(&HashSet::new())
 }

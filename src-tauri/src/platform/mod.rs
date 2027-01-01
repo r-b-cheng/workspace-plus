@@ -126,6 +126,11 @@ pub struct ListWindowsRequest {
     pub installed_app_id: Option<String>,
     #[serde(skip)]
     pub bound_ids: std::collections::HashSet<String>,
+    /// Previously closed macOS bindings, supplied only on startup.
+    #[serde(skip)]
+    pub closed_ids: std::collections::HashSet<String>,
+    #[serde(skip)]
+    pub watchdog: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

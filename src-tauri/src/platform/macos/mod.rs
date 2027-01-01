@@ -73,7 +73,7 @@ impl PlatformAdapter for MacOsPlatformAdapter {
     ) -> Result<Vec<PlatformWindow>, PlatformError> {
         #[cfg(target_os = "macos")]
         {
-            native::list_windows_including_bound(&request.bound_ids)
+            native::list_workspace_windows(request)
         }
         #[cfg(not(target_os = "macos"))]
         {
