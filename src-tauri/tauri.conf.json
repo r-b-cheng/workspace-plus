@@ -14,6 +14,7 @@
       {
         "label": "main",
         "title": "Workspace Plus",
+        "acceptFirstMouse": true,
         "width": 1440,
         "height": 920,
         "minWidth": 860,
