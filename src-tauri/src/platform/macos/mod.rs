@@ -17,6 +17,9 @@ pub use scan_folders::{AppScanFolder, ScanStatus};
 #[cfg(target_os = "macos")]
 mod native;
 
+#[cfg(target_os = "macos")]
+pub use native::is_process_trusted;
+
 use crate::platform::{
     FocusWindowRequest, FocusWindowResult, LaunchAppRequest, LaunchResult, ListWindowsRequest,
     PlatformAdapter, PlatformError, PlatformWindow, ResolveManualAppTargetRequest,
