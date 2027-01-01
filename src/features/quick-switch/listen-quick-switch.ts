@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { isExiting } from '@/app/exit';
 import { useQuickSwitchStore } from '@/features/quick-switch/store/quick-switch-store';
 import { QUICK_SWITCH_OPEN_EVENT } from '@/features/quick-switch/types';
 
@@ -17,6 +18,7 @@ export async function listenQuickSwitchOpen(onOpen: () => void): Promise<() => v
 export function useQuickSwitchBridge() {
   useEffect(() => {
     const openPanel = () => {
+      if (isExiting()) return;
       useQuickSwitchStore.getState().openPanel();
     };
 

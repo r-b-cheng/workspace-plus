@@ -469,7 +469,7 @@ const WorkspaceCanvas = forwardRef<WorkspaceCanvasHandle, WorkspaceCanvasProps>(
     );
 
     const onPaste = async (event: ClipboardEvent) => {
-      if (event.defaultPrevented || !isCurrentCanvas()) {
+      if (event.defaultPrevented || !isCurrentCanvas() || document.querySelector('[role=dialog]')) {
         return;
       }
       if (isTypingTarget(event.target)) {
