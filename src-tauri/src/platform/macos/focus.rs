@@ -10,6 +10,7 @@ use crate::platform::{FocusWindowResult, PlatformError, PlatformWindow};
 
 pub(super) struct DesktopWindow {
     pub window: PlatformWindow,
+    pub onscreen: bool,
     // The owner name displayed for a redacted CG title is not a document title.
     pub redacted: bool,
 }
@@ -21,6 +22,8 @@ pub(super) struct Target<'a> {
 
 #[derive(Debug)]
 pub(super) enum FocusError {
+    // Only a successful AXWindows read returning an actual empty array.
+    EmptyWindows,
     Retry,
     Failed(PlatformError),
 }
@@ -75,11 +78,15 @@ pub(super) fn focus_bound_window(
     id: &str,
     mut desktop: impl FnMut(&HashSet<String>) -> Result<Vec<DesktopWindow>, PlatformError>,
     mut raise: impl FnMut(u32, Target<'_>, &mut bool) -> Result<(), FocusError>,
+    record_closed: impl FnOnce(HashSet<String>),
 ) -> Result<FocusWindowResult, PlatformError> {
     let key = decode_macos_window_id(id).ok_or_else(closed_window_error)?;
     let id = encode_macos_window_id(key.process_id, key.window_number);
     let bound = HashSet::from([id.clone()]);
     let mut restored = false;
+    let mut seen = false;
+    let mut consistently_empty = true;
+    let mut offscreen_ids = HashSet::new();
 
     // Re-read both APIs during the Dock animation. Never revalidate through
     // discovery, which deliberately filters unnamed offscreen windows.
@@ -90,11 +97,10 @@ pub(super) fn focus_bound_window(
         }
         let windows = desktop(&bound)?;
         let Some(found) = windows.iter().find(|w| w.window.native_window_id == id) else {
-            if attempt == RETRIES {
-                return Err(closed_window_error());
-            }
+            consistently_empty = false;
             continue;
         };
+        seen = true;
         let target = Target {
             title: (!found.redacted).then_some(found.window.title.as_str()),
             sole_window: !windows.iter().any(|other| {
@@ -110,10 +116,51 @@ pub(super) fn focus_bound_window(
                 })
             }
             Err(FocusError::Failed(err)) => return Err(err),
-            Err(FocusError::Retry) => continue,
+            Err(FocusError::Retry) => consistently_empty = false,
+            Err(FocusError::EmptyWindows) => {
+                // A closed Notes window can remain in CG alongside an old main
+                // window. Require the same offscreen set for the entire retry
+                // interval. A live sibling or any other AX result vetoes closure.
+                let mut ids = HashSet::new();
+                for entry in windows
+                    .iter()
+                    .filter(|w| w.window.process_id == Some(key.process_id))
+                {
+                    consistently_empty &= !entry.onscreen;
+                    ids.insert(entry.window.native_window_id.clone());
+                }
+                if attempt == 0 {
+                    offscreen_ids = ids;
+                } else {
+                    consistently_empty &= ids == offscreen_ids;
+                }
+            }
         }
     }
+    if !seen {
+        return Err(closed_window_error());
+    }
+    if consistently_empty && !restored && offscreen_ids.contains(&id) {
+        record_closed(offscreen_ids);
+        return Err(closed_window_error());
+    }
     Err(denied())
+}
+
+/// Keep confirmed CG remnants out of discovery until they disappear or
+/// return onscreen. `tracked` is the snapshot taken before the desktop query.
+pub(super) fn filter_closed_windows(
+    windows: &mut Vec<DesktopWindow>,
+    tracked: &HashSet<String>,
+    closed: &mut HashSet<String>,
+) {
+    closed.retain(|id| {
+        !tracked.contains(id)
+            || windows
+                .iter()
+                .any(|w| !w.onscreen && w.window.native_window_id == *id)
+    });
+    windows.retain(|w| !closed.contains(&w.window.native_window_id));
 }
 
 // Chrome appends " - Google Chrome" and sometimes " (Incognito)" to
@@ -165,6 +212,7 @@ mod tests {
 
     fn notes(number: u32) -> DesktopWindow {
         DesktopWindow {
+            onscreen: false,
             window: PlatformWindow {
                 native_window_id: encode_macos_window_id(42, number),
                 process_id: Some(42),
@@ -172,6 +220,97 @@ mod tests {
                 process_path: None,
             },
             redacted: true,
+        }
+    }
+
+    #[test]
+    fn closed_notes_remnants_stay_out_of_discovery_until_reopened() {
+        let id = encode_macos_window_id(42, 99);
+        let main_id = encode_macos_window_id(42, 115);
+        let remnants = || {
+            let mut main = notes(115);
+            main.redacted = false;
+            vec![main, notes(99)]
+        };
+        let mut closed = HashSet::new();
+        let mut reads = 0;
+        let error = focus_bound_window(
+            &id,
+            |_| Ok(remnants()),
+            |_, _, _| {
+                reads += 1;
+                Err(FocusError::EmptyWindows)
+            },
+            |ids| closed = ids,
+        )
+        .unwrap_err();
+        assert_eq!(error.code.as_str(), "WindowClosed");
+        assert_eq!(reads, 11);
+        assert_eq!(closed, HashSet::from([id.clone(), main_id.clone()]));
+
+        // Both watchdog ticks and the pre-launch snapshot must skip the old IDs.
+        for _ in 0..3 {
+            let mut windows = remnants();
+            windows.push(notes(101));
+            filter_closed_windows(&mut windows, &closed.clone(), &mut closed);
+            assert_eq!(windows.len(), 1);
+            assert_eq!(
+                windows[0].window.native_window_id,
+                encode_macos_window_id(42, 101)
+            );
+        }
+        // Notes may reuse the main CG window when "open" reactivates the process.
+        let mut reopened = remnants();
+        reopened[0].onscreen = true;
+        filter_closed_windows(&mut reopened, &closed.clone(), &mut closed);
+        assert_eq!(reopened.len(), 1);
+        assert_eq!(reopened[0].window.native_window_id, main_id);
+        assert_eq!(closed, HashSet::from([id]));
+        reopened[0].onscreen = false;
+        filter_closed_windows(&mut reopened, &closed.clone(), &mut closed);
+        assert_eq!(reopened.len(), 1, "reopened window can be minimized");
+        assert!(closed.is_empty(), "forget IDs that disappeared");
+    }
+
+    #[test]
+    fn empty_ax_windows_with_an_onscreen_sibling_keeps_the_binding() {
+        let error = focus_bound_window(
+            &encode_macos_window_id(42, 99),
+            |_| {
+                let mut sibling = notes(100);
+                sibling.onscreen = true;
+                Ok(vec![notes(99), sibling])
+            },
+            |_, _, _| Err(FocusError::EmptyWindows),
+            |_| panic!("visible sibling contradicts empty AXWindows"),
+        )
+        .unwrap_err();
+        assert_eq!(error.code.as_str(), "FocusDenied");
+    }
+
+    #[test]
+    fn ax_failure_or_restore_during_empty_reads_keeps_the_binding() {
+        for first in [-25211, -25204, -25212, 0] {
+            let mut reads = 0;
+            let error = focus_bound_window(
+                &encode_macos_window_id(42, 99),
+                |_| Ok(vec![notes(99)]),
+                |_, _, restored| {
+                    reads += 1;
+                    if reads == 1 {
+                        ax_success(first)?;
+                        return focus_selected(true, restored, || 0, || panic!("minimized"));
+                    }
+                    Err(FocusError::EmptyWindows)
+                },
+                |_| panic!("inconclusive evidence must not suppress a window"),
+            )
+            .unwrap_err();
+            assert_eq!(error.code.as_str(), "FocusDenied");
+            if first == -25211 {
+                assert_eq!(reads, 1);
+                assert!(error.message.contains("辅助功能"));
+            }
         }
     }
 
@@ -189,6 +328,9 @@ mod tests {
                 attempts += 1;
                 assert_eq!(pid, 42);
                 assert_eq!(target.title, None);
+                if attempts <= 2 {
+                    return Err(FocusError::EmptyWindows);
+                }
                 assert_eq!(
                     select_ax_window(&[Some("Paper draft".into())], &target, Some("Notes")),
                     Some(0)
@@ -197,7 +339,7 @@ mod tests {
                     attempts <= 6,
                     restored,
                     || {
-                        assert_eq!(attempts, 1, "restore once during the animation");
+                        assert_eq!(attempts, 3, "restore once during the animation");
                         0
                     },
                     || {
@@ -210,6 +352,7 @@ mod tests {
                     },
                 )
             },
+            |_| panic!("a restored window is live"),
         )
         .unwrap();
         assert!(result.focused && result.restored);
@@ -237,6 +380,7 @@ mod tests {
                 );
                 Err(FocusError::Retry)
             },
+            |_| panic!("ambiguous windows are live"),
         )
         .unwrap_err();
         assert_eq!(error.code.as_str(), "FocusDenied");
@@ -245,6 +389,7 @@ mod tests {
             &id,
             |_| Ok(vec![notes(100)]),
             |_, _, _| panic!("must not raise a surviving sibling"),
+            |_| panic!("missing IDs have no CG remnants"),
         )
         .unwrap_err();
         assert_eq!(error.code.as_str(), "WindowClosed");

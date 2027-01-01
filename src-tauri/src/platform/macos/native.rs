@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::process::Command;
 use std::ptr;
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -11,8 +12,8 @@ use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSRunningApplication;
 
 use super::focus::{
-    ax_raise_success, ax_success, focus_bound_window, focus_selected, select_ax_window,
-    DesktopWindow, FocusError, Target,
+    ax_raise_success, ax_success, filter_closed_windows, focus_bound_window, focus_selected,
+    select_ax_window, DesktopWindow, FocusError, Target,
 };
 use crate::platform::macos::logic::{
     encode_macos_window_id, focus_denied_without_permission, window_belongs_to_app,
@@ -44,6 +45,8 @@ type CfIndex = isize;
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
     fn CFRelease(cf: CfTypeRef);
+    fn CFGetTypeID(cf: CfTypeRef) -> usize;
+    fn CFArrayGetTypeID() -> usize;
     fn CFStringCreateWithCString(
         alloc: CfTypeRef,
         c_str: *const c_char,
@@ -242,6 +245,17 @@ pub fn list_top_level_windows() -> Result<Vec<PlatformWindow>, PlatformError> {
     list_windows_including_bound(&HashSet::new())
 }
 
+// Shared by focus, launch matching and the watchdog. Never hold the lock
+// across a native query or while waiting for an animation.
+fn closed_windows() -> MutexGuard<'static, HashSet<String>> {
+    static CLOSED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+    CLOSED.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+pub(super) fn window_is_open(id: &str) -> bool {
+    !closed_windows().contains(id)
+}
+
 pub fn list_windows_including_bound(
     bound: &HashSet<String>,
 ) -> Result<Vec<PlatformWindow>, PlatformError> {
@@ -253,6 +267,9 @@ pub fn list_windows_including_bound(
 
 fn desktop_windows(bound: &HashSet<String>) -> Result<Vec<DesktopWindow>, PlatformError> {
     let self_pid = std::process::id();
+    // Observe even redacted remnants until CG actually drops their IDs.
+    let tracked = closed_windows().clone();
+    let include = bound.union(&tracked).cloned().collect();
     let info = unsafe {
         CGWindowListCopyWindowInfo(
             K_CG_WINDOW_LIST_OPTION_ALL | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS,
@@ -277,7 +294,7 @@ fn desktop_windows(bound: &HashSet<String>) -> Result<Vec<DesktopWindow>, Platfo
         let Some(window) = describe_window(
             item,
             self_pid,
-            bound,
+            &include,
             &mut path_cache,
             registered_executable,
         ) else {
@@ -285,6 +302,7 @@ fn desktop_windows(bound: &HashSet<String>) -> Result<Vec<DesktopWindow>, Platfo
         };
         windows.push(window);
     }
+    filter_closed_windows(&mut windows, &tracked, &mut closed_windows());
     Ok(windows)
 }
 
@@ -308,6 +326,7 @@ fn describe_window(
         return None;
     }
     let native_window_id = encode_macos_window_id(pid, window_number);
+    let onscreen = dict_value(dict, "kCGWindowIsOnscreen") == Some(unsafe { kCFBooleanTrue });
     let title = dict_string(dict, "kCGWindowName").filter(|title| !title.trim().is_empty());
     let redacted = title.is_none();
     let title = match title {
@@ -316,9 +335,7 @@ fn describe_window(
             dict_string(dict, "kCGWindowOwnerName").unwrap_or_default()
         }
         // Avoid discovering offscreen, unnamed backing windows.
-        None if dict_value(dict, "kCGWindowIsOnscreen")? == unsafe { kCFBooleanTrue } => {
-            dict_string(dict, "kCGWindowOwnerName")?
-        }
+        None if onscreen => dict_string(dict, "kCGWindowOwnerName")?,
         None => return None,
     };
     let process_path = path_cache
@@ -328,6 +345,7 @@ fn describe_window(
         .or_insert_with(|| appkit_path(pid).or_else(|| process_path_for_pid(pid)))
         .clone();
     Some(DesktopWindow {
+        onscreen,
         redacted,
         window: PlatformWindow {
             native_window_id,
@@ -435,7 +453,9 @@ fn find_pid_for_target(target: &ResolvedMacosTarget) -> Option<u32> {
 }
 
 pub fn focus_window(native_window_id: &str) -> Result<FocusWindowResult, PlatformError> {
-    focus_bound_window(native_window_id, desktop_windows, raise_window)
+    focus_bound_window(native_window_id, desktop_windows, raise_window, |ids| {
+        closed_windows().extend(ids);
+    })
 }
 
 fn raise_window(pid: u32, target: Target<'_>, restored: &mut bool) -> Result<(), FocusError> {
@@ -460,9 +480,15 @@ fn raise_window(pid: u32, target: Target<'_>, restored: &mut bool) -> Result<(),
     let windows = OwnedCf::from_create(value);
     ax_success(err)?;
     let windows = windows.ok_or(FocusError::Retry)?;
+    if unsafe { CFGetTypeID(windows.as_ptr()) != CFArrayGetTypeID() } {
+        return Err(FocusError::Retry);
+    }
+    let count = unsafe { CFArrayGetCount(windows.as_ptr()) };
+    if count == 0 {
+        return Err(FocusError::EmptyWindows);
+    }
 
     let title_attr = attribute("AXTitle")?;
-    let count = unsafe { CFArrayGetCount(windows.as_ptr()) };
     let mut titles = Vec::new();
     for index in 0..count {
         let element = unsafe { CFArrayGetValueAtIndex(windows.as_ptr(), index) };
@@ -568,6 +594,7 @@ mod tests {
         assert!(describe_window(info.as_CFTypeRef(), pid, &bound, &mut cache, |_| None).is_none());
         let window = describe_window(info.as_CFTypeRef(), 1, &bound, &mut cache, |_| None).unwrap();
         assert!(!window.redacted);
+        assert!(!window.onscreen);
         assert_eq!(window.window.title, "Minimized");
         assert_eq!(
             window.window.process_path.unwrap(),
@@ -605,6 +632,7 @@ mod tests {
                 }
                 Ok(())
             },
+            |_| panic!("restored window should not be filtered"),
         )
         .unwrap();
         assert!(result.focused && result.restored);
@@ -629,7 +657,10 @@ mod tests {
                 lookups += 1;
                 Some(path.into())
             })
-            .map(|entry| entry.window)
+            .map(|entry| {
+                assert!(entry.onscreen);
+                entry.window
+            })
         })
         .collect();
         assert_eq!(lookups, 1);

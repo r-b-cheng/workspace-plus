@@ -78,7 +78,16 @@ impl PlatformAdapter for MacOsPlatformAdapter {
         }
     }
 
-    fn focus_window(&self, request: &FocusWindowRequest) -> Result<FocusWindowResult, PlatformError> {
+    #[cfg(target_os = "macos")]
+    fn window_is_open(&self, native_window_id: &str) -> bool {
+        // A watchdog snapshot may predate the focus result.
+        native::window_is_open(native_window_id)
+    }
+
+    fn focus_window(
+        &self,
+        request: &FocusWindowRequest,
+    ) -> Result<FocusWindowResult, PlatformError> {
         #[cfg(target_os = "macos")]
         {
             native::focus_window(&request.native_window_id)
