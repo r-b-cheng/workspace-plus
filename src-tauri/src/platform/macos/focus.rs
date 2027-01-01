@@ -101,12 +101,21 @@ pub(super) fn focus_bound_window(
             continue;
         };
         seen = true;
-        let target = Target {
-            title: (!found.redacted).then_some(found.window.title.as_str()),
-            sole_window: !windows.iter().any(|other| {
+        let mut siblings = windows
+            .iter()
+            .filter(|other| {
                 other.window.process_id == Some(key.process_id)
                     && other.window.native_window_id != id
-            }),
+            })
+            .peekable();
+        let sole_window = siblings.peek().is_none();
+        // After A closes, AX may expose just B while CG still lists both.
+        // A title must identify a unique window on both sides of the match.
+        let unique_title = !found.redacted
+            && !siblings.any(|other| !other.redacted && other.window.title == found.window.title);
+        let target = Target {
+            title: unique_title.then_some(found.window.title.as_str()),
+            sole_window,
         };
         match raise(key.process_id, target, &mut restored) {
             Ok(()) => {
@@ -147,8 +156,48 @@ pub(super) fn focus_bound_window(
     Err(denied())
 }
 
+/// Dock can reuse a window and minimize it between two watchdog snapshots.
+/// Probe only processes with a confirmed remnant, once per process. A
+/// redacted CG title is usable only for a one-to-one match.
+pub(super) fn reopened_minimized_ids(
+    windows: &[DesktopWindow],
+    tracked: &HashSet<String>,
+    mut sole_minimized_title: impl FnMut(u32) -> Option<String>,
+) -> HashSet<String> {
+    let mut checked = HashSet::new();
+    let mut reopened = HashSet::new();
+    for entry in windows {
+        if entry.onscreen || !tracked.contains(&entry.window.native_window_id) {
+            continue;
+        }
+        let Some(pid) = entry.window.process_id else {
+            continue;
+        };
+        if !checked.insert(pid) {
+            continue;
+        }
+        let Some(title) = sole_minimized_title(pid) else {
+            continue;
+        };
+        let candidates = windows.iter().filter(|w| w.window.process_id == Some(pid));
+        let sole = candidates.clone().count() == 1;
+        let mut matches = candidates.filter(|w| w.redacted || w.window.title == title);
+        let Some(found) = matches.next() else {
+            continue;
+        };
+        if matches.next().is_none()
+            && !found.onscreen
+            && (!found.redacted || sole)
+            && tracked.contains(&found.window.native_window_id)
+        {
+            reopened.insert(found.window.native_window_id.clone());
+        }
+    }
+    reopened
+}
+
 /// Keep confirmed CG remnants out of discovery until they disappear or
-/// return onscreen. `tracked` is the snapshot taken before the desktop query.
+/// reopen. `tracked` is the snapshot taken before the desktop query.
 pub(super) fn filter_closed_windows(
     windows: &mut Vec<DesktopWindow>,
     tracked: &HashSet<String>,
@@ -270,6 +319,79 @@ mod tests {
         filter_closed_windows(&mut reopened, &closed.clone(), &mut closed);
         assert_eq!(reopened.len(), 1, "reopened window can be minimized");
         assert!(closed.is_empty(), "forget IDs that disappeared");
+    }
+
+    #[test]
+    fn reused_id_minimized_before_watchdog_is_recovered_only_with_unique_evidence() {
+        let id = encode_macos_window_id(42, 99);
+        let other_id = encode_macos_window_id(42, 100);
+        let mut closed = HashSet::from([id.clone(), other_id.clone()]);
+        let mut target = notes(99);
+        target.redacted = false;
+        let mut sibling = notes(100);
+        sibling.redacted = false;
+        let mut unrelated = notes(101);
+        unrelated.window.process_id = Some(43);
+        unrelated.window.native_window_id = encode_macos_window_id(43, 101);
+        let mut windows = vec![target, sibling, unrelated];
+        let mut probes = 0;
+        let mut probe = |pid| {
+            assert_eq!(pid, 42, "only probe the process with closed IDs");
+            probes += 1;
+            Some("Notes".to_owned())
+        };
+        assert!(reopened_minimized_ids(&windows, &closed, &mut probe).is_empty());
+        assert_eq!(probes, 1, "probe once even with two remnants");
+        windows[1].window.title = "Other".into();
+        assert!(reopened_minimized_ids(&windows, &closed, |_| None).is_empty());
+        assert!(reopened_minimized_ids(&windows, &closed, |_| Some("Different".into())).is_empty());
+        let tracked = closed.clone();
+        let reopened = reopened_minimized_ids(&windows, &tracked, |_| Some("Notes".into()));
+        assert_eq!(reopened, HashSet::from([id.clone()]));
+        closed.retain(|id| !reopened.contains(id));
+        filter_closed_windows(&mut windows, &tracked, &mut closed);
+        assert_eq!(closed, HashSet::from([other_id]));
+        assert_eq!(windows[0].window.native_window_id, id);
+        assert!(!windows[0].onscreen);
+    }
+
+    #[test]
+    fn minimized_redacted_reuse_requires_one_cg_candidate() {
+        let id = encode_macos_window_id(42, 99);
+        let closed = HashSet::from([id]);
+        let probe = |_| Some("Paper draft".into());
+        assert!(reopened_minimized_ids(&[notes(99), notes(100)], &closed, probe).is_empty());
+        assert_eq!(reopened_minimized_ids(&[notes(99)], &closed, probe), closed);
+        let mut visible = notes(99);
+        visible.onscreen = true;
+        assert!(
+            reopened_minimized_ids(&[visible], &closed, |_| panic!("already visible")).is_empty()
+        );
+    }
+
+    #[test]
+    fn same_title_cg_sibling_is_ambiguous_even_when_ax_only_lists_the_survivor() {
+        let error = focus_bound_window(
+            &encode_macos_window_id(42, 99),
+            |_| {
+                let mut closed = notes(99);
+                let mut survivor = notes(100);
+                closed.redacted = false;
+                survivor.redacted = false;
+                survivor.onscreen = true;
+                Ok(vec![closed, survivor])
+            },
+            |_, target, _| {
+                assert_eq!(
+                    select_ax_window(&[Some("Notes".into())], &target, None),
+                    None
+                );
+                Err(FocusError::Retry)
+            },
+            |_| panic!("ambiguous selection must preserve bindings"),
+        )
+        .unwrap_err();
+        assert_eq!(error.code.as_str(), "FocusDenied");
     }
 
     #[test]
