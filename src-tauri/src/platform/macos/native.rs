@@ -13,7 +13,8 @@ use objc2_app_kit::NSRunningApplication;
 
 use super::focus::{
     ax_raise_success, ax_success, filter_closed_windows, focus_bound_window, focus_selected,
-    reopened_minimized_ids, select_ax_window, DesktopWindow, FocusError, Target,
+    notes_window_title, reopened_minimized_ids, select_ax_window, DesktopWindow, FocusError,
+    Target,
 };
 use crate::platform::macos::logic::{
     decode_macos_window_id, encode_macos_window_id, focus_denied_without_permission,
@@ -551,6 +552,16 @@ fn ax_windows(pid: u32, probe: bool) -> Result<(OwnedCf, OwnedCf, CfIndex), Focu
     Ok((app, windows, count))
 }
 
+fn app_identity(pid: u32) -> Option<(String, bool)> {
+    autoreleasepool(|_| {
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid as i32)?;
+        let notes = app
+            .bundleIdentifier()
+            .is_some_and(|id| id.to_string() == "com.apple.Notes");
+        Some((app.localizedName()?.to_string(), notes))
+    })
+}
+
 // Read-only evidence for a missed onscreen interval. A timeout, missing value
 // or multiple AX windows leaves the ID suppressed until a later snapshot.
 fn sole_minimized_title(pid: u32) -> Option<String> {
@@ -574,15 +585,17 @@ fn sole_minimized_title(pid: u32) -> Option<String> {
     if read("AXMinimized")?.as_ptr() != unsafe { kCFBooleanTrue } {
         return None;
     }
-    cf_string_to_rust(read("AXTitle")?.as_ptr()).filter(|title| !title.trim().is_empty())
+    let title =
+        cf_string_to_rust(read("AXTitle")?.as_ptr()).filter(|title| !title.trim().is_empty())?;
+    match app_identity(pid) {
+        Some((name, true)) => Some(notes_window_title(title, &name)),
+        _ => Some(title),
+    }
 }
 
 fn raise_window(pid: u32, target: Target<'_>, restored: &mut bool) -> Result<(), FocusError> {
     let (app, windows, count) = ax_windows(pid, false)?;
-    let app_name = autoreleasepool(|_| {
-        let running = NSRunningApplication::runningApplicationWithProcessIdentifier(pid as i32)?;
-        Some(running.localizedName()?.to_string())
-    });
+    let identity = app_identity(pid);
 
     let title_attr = attribute("AXTitle")?;
     let mut titles = Vec::new();
@@ -606,10 +619,15 @@ fn raise_window(pid: u32, target: Target<'_>, restored: &mut bool) -> Result<(),
                 None
             }
         };
-        titles.push(ax_title);
+        titles.push(match &identity {
+            Some((name, true)) if target.title == Some(name.as_str()) => {
+                ax_title.map(|title| notes_window_title(title, name))
+            }
+            _ => ax_title,
+        });
     }
-    let chosen =
-        select_ax_window(&titles, &target, app_name.as_deref()).ok_or(FocusError::Retry)?;
+    let app_name = identity.as_ref().map(|(name, _)| name.as_str());
+    let chosen = select_ax_window(&titles, &target, app_name).ok_or(FocusError::Retry)?;
     let element = unsafe { CFArrayGetValueAtIndex(windows.as_ptr(), chosen as CfIndex) };
     let minimized_attr = attribute("AXMinimized")?;
     let mut minimized_value: CfTypeRef = ptr::null();

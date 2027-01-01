@@ -239,13 +239,20 @@ pub(super) fn reopened_minimized_ids(
         };
         let candidates = windows.iter().filter(|w| w.window.process_id == Some(pid));
         let sole = candidates.clone().count() == 1;
-        let mut matches = candidates.filter(|w| w.redacted || w.window.title == title);
+        // Unnamed backing surfaces (including the Notes title bars) cannot
+        // identify a document. Use a redacted match only if it is the sole CG entry.
+        let mut matches = candidates.filter(|w| {
+            if w.redacted {
+                sole
+            } else {
+                w.window.title == title
+            }
+        });
         let Some(found) = matches.next() else {
             continue;
         };
         if matches.next().is_none()
             && !found.onscreen
-            && (!found.redacted || sole)
             && tracked.contains(&found.window.native_window_id)
         {
             reopened.insert(found.window.native_window_id.clone());
@@ -268,6 +275,16 @@ pub(super) fn filter_closed_windows(
                 .any(|w| !w.onscreen && w.window.native_window_id == *id)
     });
     windows.retain(|w| !closed.contains(&w.window.native_window_id));
+}
+
+// Notes includes the localized count in AXTitle but not in the main CG title.
+pub(super) fn notes_window_title(title: String, app: &str) -> String {
+    let count = title.strip_prefix(app).and_then(|s| s.strip_prefix(" – "));
+    if count.is_some_and(|s| s.starts_with(char::is_numeric)) {
+        app.to_owned()
+    } else {
+        title
+    }
 }
 
 // Chrome appends " - Google Chrome" and sometimes " (Incognito)" to
@@ -442,6 +459,40 @@ mod tests {
         assert_eq!(closed, HashSet::from([other_id]));
         assert_eq!(windows[0].window.native_window_id, id);
         assert!(!windows[0].onscreen);
+    }
+
+    #[test]
+    fn notes_count_matches_the_main_window_even_with_unnamed_backing_surfaces() {
+        let title = notes_window_title("Notes – 2 notes".into(), "Notes");
+        assert_eq!(title, "Notes");
+        assert_eq!(
+            notes_window_title("备忘录 – 3 条备忘录".into(), "备忘录"),
+            "备忘录"
+        );
+        assert_eq!(
+            notes_window_title("Notes – Draft".into(), "Notes"),
+            "Notes – Draft"
+        );
+        let mut main = notes(184);
+        main.redacted = false;
+        let closed = HashSet::from([main.window.native_window_id.clone()]);
+        let windows = [main, notes(185), notes(183)];
+        assert_eq!(
+            reopened_minimized_ids(&windows, &closed, |_| Some(title.clone())),
+            closed
+        );
+        let target = Target {
+            title: Some("Notes"),
+            sole_window: true,
+        };
+        assert_eq!(
+            select_ax_window(&[Some(title.clone())], &target, Some("Notes")),
+            Some(0)
+        );
+        assert_eq!(
+            select_ax_window(&[Some(title), Some("Notes".into())], &target, Some("Notes")),
+            None
+        );
     }
 
     #[test]
