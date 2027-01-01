@@ -1,0 +1,332 @@
+//! Window identity and retry policy shared by native focus and simulated desktops.
+use std::collections::HashSet;
+use std::time::Duration;
+
+use super::logic::{
+    closed_window_error, decode_macos_window_id, encode_macos_window_id,
+    focus_denied_without_permission,
+};
+use crate::platform::{FocusWindowResult, PlatformError, PlatformWindow};
+
+pub(super) struct DesktopWindow {
+    pub window: PlatformWindow,
+    // The owner name displayed for a redacted CG title is not a document title.
+    pub redacted: bool,
+}
+
+pub(super) struct Target<'a> {
+    pub title: Option<&'a str>,
+    pub sole_window: bool,
+}
+
+#[derive(Debug)]
+pub(super) enum FocusError {
+    Retry,
+    Failed(PlatformError),
+}
+
+impl From<PlatformError> for FocusError {
+    fn from(error: PlatformError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+fn denied() -> PlatformError {
+    PlatformError::focus_denied("系统未能切换目标窗口，请稍后重试。")
+}
+
+pub(super) fn ax_success(code: i32) -> Result<(), FocusError> {
+    match code {
+        0 => Ok(()),
+        -25211 => Err(focus_denied_without_permission().into()),
+        // Stale element, cannot complete, or no value during a transition.
+        -25202 | -25204 | -25212 => Err(FocusError::Retry),
+        _ => Err(denied().into()),
+    }
+}
+
+pub(super) fn ax_raise_success(code: i32, sole_window: bool) -> Result<(), FocusError> {
+    // Some apps (e.g. Calculator) only support AXFrontmost.
+    match code {
+        -25205 | -25206 if sole_window => Ok(()),
+        _ => ax_success(code),
+    }
+}
+
+pub(super) fn focus_selected(
+    minimized: bool,
+    restored: &mut bool,
+    restore: impl FnOnce() -> i32,
+    activate: impl FnOnce() -> Result<(), FocusError>,
+) -> Result<(), FocusError> {
+    if !minimized {
+        return activate();
+    }
+    if !*restored {
+        ax_success(restore())?;
+        *restored = true;
+    }
+    // Wait for AXMinimized to clear and reacquire the element before
+    // activating the application. The old AX reference may be stale.
+    Err(FocusError::Retry)
+}
+
+pub(super) fn focus_bound_window(
+    id: &str,
+    mut desktop: impl FnMut(&HashSet<String>) -> Result<Vec<DesktopWindow>, PlatformError>,
+    mut raise: impl FnMut(u32, Target<'_>, &mut bool) -> Result<(), FocusError>,
+) -> Result<FocusWindowResult, PlatformError> {
+    let key = decode_macos_window_id(id).ok_or_else(closed_window_error)?;
+    let id = encode_macos_window_id(key.process_id, key.window_number);
+    let bound = HashSet::from([id.clone()]);
+    let mut restored = false;
+
+    // Re-read both APIs during the Dock animation. Never revalidate through
+    // discovery, which deliberately filters unnamed offscreen windows.
+    const RETRIES: usize = 6;
+    for attempt in 0..=RETRIES {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        let windows = desktop(&bound)?;
+        let Some(found) = windows.iter().find(|w| w.window.native_window_id == id) else {
+            if attempt == RETRIES {
+                return Err(closed_window_error());
+            }
+            continue;
+        };
+        let target = Target {
+            title: (!found.redacted).then_some(found.window.title.as_str()),
+            sole_window: !windows.iter().any(|other| {
+                other.window.process_id == Some(key.process_id)
+                    && other.window.native_window_id != id
+            }),
+        };
+        match raise(key.process_id, target, &mut restored) {
+            Ok(()) => {
+                return Ok(FocusWindowResult {
+                    focused: true,
+                    restored,
+                })
+            }
+            Err(FocusError::Failed(err)) => return Err(err),
+            Err(FocusError::Retry) => continue,
+        }
+    }
+    Err(denied())
+}
+
+// Chrome appends " - Google Chrome" and sometimes " (Incognito)" to
+// AXTitle, while Core Graphics reports just the document title.
+fn has_app_suffix(ax_title: &str, title: &str, app_name: &str) -> bool {
+    let Some(suffix) = ax_title
+        .strip_prefix(title)
+        .and_then(|rest| rest.strip_prefix(" - "))
+        .and_then(|rest| rest.strip_prefix(app_name))
+    else {
+        return false;
+    };
+    suffix.is_empty() || (suffix.starts_with(" (") && suffix.ends_with(')'))
+}
+
+pub(super) fn select_ax_window(
+    titles: &[Option<String>],
+    target: &Target<'_>,
+    app_name: Option<&str>,
+) -> Option<usize> {
+    if let [only] = titles {
+        if target.sole_window
+            && (target.title.is_none() || only.as_deref().is_none_or(|v| v.trim().is_empty()))
+        {
+            return Some(0);
+        }
+    }
+    let title = target.title?;
+    let mut exact = titles
+        .iter()
+        .enumerate()
+        .filter(|(_, candidate)| candidate.as_deref() == Some(title));
+    if let Some((index, _)) = exact.next() {
+        return exact.next().is_none().then_some(index);
+    }
+    let app = app_name?;
+    let mut decorated = titles.iter().enumerate().filter(|(_, candidate)| {
+        candidate
+            .as_deref()
+            .is_some_and(|v| has_app_suffix(v, title, app))
+    });
+    let (index, _) = decorated.next()?;
+    decorated.next().is_none().then_some(index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn notes(number: u32) -> DesktopWindow {
+        DesktopWindow {
+            window: PlatformWindow {
+                native_window_id: encode_macos_window_id(42, number),
+                process_id: Some(42),
+                title: "Notes".into(),
+                process_path: None,
+            },
+            redacted: true,
+        }
+    }
+
+    #[test]
+    fn redacted_minimized_notes_keeps_binding_through_ax_retries() {
+        let id = encode_macos_window_id(42, 99);
+        let mut attempts = 0;
+        let result = focus_bound_window(
+            &id,
+            |bound| {
+                // Without the bound ID, discovery filters the unnamed offscreen window.
+                Ok(bound.contains(&id).then(|| notes(99)).into_iter().collect())
+            },
+            |pid, target, restored| {
+                attempts += 1;
+                assert_eq!(pid, 42);
+                assert_eq!(target.title, None);
+                assert_eq!(
+                    select_ax_window(&[Some("Paper draft".into())], &target, Some("Notes")),
+                    Some(0)
+                );
+                focus_selected(
+                    attempts <= 2,
+                    restored,
+                    || {
+                        assert_eq!(attempts, 1, "restore once during the animation");
+                        0
+                    },
+                    || {
+                        assert!(attempts > 2, "never activate while minimized");
+                        if attempts == 3 {
+                            ax_success(-25204)
+                        } else {
+                            Ok(())
+                        }
+                    },
+                )
+            },
+        )
+        .unwrap();
+        assert!(result.focused && result.restored);
+        assert_eq!(attempts, 4);
+    }
+
+    #[test]
+    fn ambiguous_live_window_is_denied_and_missing_id_is_closed() {
+        let id = encode_macos_window_id(42, 99);
+        let error = focus_bound_window(
+            &id,
+            |_| Ok(vec![notes(99), notes(100)]),
+            |_, target, _| {
+                assert_eq!(
+                    select_ax_window(&[Some("Notes".into())], &target, None),
+                    None
+                );
+                assert_eq!(
+                    select_ax_window(
+                        &[Some("Notes".into()), Some("Paper draft".into())],
+                        &target,
+                        None
+                    ),
+                    None
+                );
+                Err(FocusError::Retry)
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code.as_str(), "FocusDenied");
+
+        let error = focus_bound_window(
+            &id,
+            |_| Ok(vec![notes(100)]),
+            |_, _, _| panic!("must not raise a surviving sibling"),
+        )
+        .unwrap_err();
+        assert_eq!(error.code.as_str(), "WindowClosed");
+    }
+
+    #[test]
+    fn focus_does_not_raise_an_unrelated_or_ambiguous_ax_window() {
+        let target = Target {
+            title: Some("target"),
+            sole_window: true,
+        };
+        assert_eq!(
+            select_ax_window(&[Some("other".into())], &target, None),
+            None
+        );
+        assert_eq!(select_ax_window(&[None], &target, None), Some(0));
+        assert_eq!(
+            select_ax_window(
+                &[Some("target".into()), Some("target".into())],
+                &target,
+                None
+            ),
+            None
+        );
+        let redacted = Target {
+            title: None,
+            sole_window: true,
+        };
+        assert_eq!(select_ax_window(&[], &redacted, None), None);
+        assert_eq!(
+            select_ax_window(&[Some("Notes".into()), None], &redacted, Some("Notes")),
+            None
+        );
+    }
+
+    #[test]
+    fn accessibility_errors_are_not_reported_as_focused() {
+        assert!(ax_success(0).is_ok());
+        for code in [-25200, -25205, -25211] {
+            let Err(FocusError::Failed(error)) = ax_success(code) else {
+                panic!("expected denial")
+            };
+            assert_eq!(error.code.as_str(), "FocusDenied");
+            if code == -25211 {
+                assert!(error.message.contains("辅助功能"));
+            }
+        }
+    }
+
+    #[test]
+    fn unsupported_raise_action_keeps_successful_single_window_app_activation() {
+        assert!(ax_raise_success(0, false).is_ok());
+        for code in [-25205, -25206] {
+            assert!(ax_raise_success(code, true).is_ok());
+            assert!(ax_raise_success(code, false).is_err());
+        }
+        assert!(ax_raise_success(-25211, true).is_err());
+        assert!(ax_raise_success(-25200, true).is_err());
+    }
+
+    #[test]
+    fn accessibility_title_matches_browser_suffix_without_matching_longer_page_titles() {
+        let matches = |ax_title| has_app_suffix(ax_title, "New Tab", "Google Chrome");
+        assert!(matches("New Tab - Google Chrome"));
+        assert!(matches("New Tab - Google Chrome (Incognito)"));
+        assert!(!matches("New Tab - Docs - Google Chrome"));
+        assert!(!matches("New Tab - Google Chrome Beta"));
+        let target = Target {
+            title: Some("New Tab"),
+            sole_window: false,
+        };
+        let titles = [
+            Some("New Tab - Google Chrome (Incognito)".into()),
+            Some("Other".into()),
+        ];
+        assert_eq!(
+            select_ax_window(&titles, &target, Some("Google Chrome")),
+            Some(0)
+        );
+        assert_eq!(
+            select_ax_window(&titles[..1], &target, Some("Google Chrome")),
+            Some(0)
+        );
+    }
+}

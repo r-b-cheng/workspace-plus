@@ -617,6 +617,27 @@ fn refresh_populates_mock_catalog() {
 }
 
 #[test]
+fn desktop_query_failure_preserves_binding_for_focus_and_watchdog() {
+    let env = setup();
+    let workspace = env.service.create_workspace("窗口", None, None, None).unwrap();
+    env.service.set_active_workspace(&workspace.id).unwrap();
+    env.service.refresh_installed_apps().unwrap();
+    let app = env.service.search_installed_apps("notepad", None).unwrap().remove(0);
+    let launched = env.service.launch_workspace_app(&workspace.id, &app.id).unwrap();
+    let id = launched.native_window_id.unwrap();
+
+    env.adapter.fail_next_window_query();
+    assert!(!env.service.watchdog_reconcile_active_workspace().unwrap());
+    env.adapter.fail_next_window_query();
+    let error = env.service.focus_workspace_app(&launched.id).unwrap_err();
+    assert_eq!(error.code, "Internal");
+    assert_eq!(env.service.running_bound_opaque_ids().unwrap(), [id.clone()]);
+
+    let focused = env.service.focus_workspace_app(&launched.id).unwrap();
+    assert_eq!(focused.native_window_id, Some(id));
+}
+
+#[test]
 fn focus_missing_or_closed_window_returns_window_closed() {
     let env = setup();
     let workspace = env.service.create_workspace("窗口", None, None, None).unwrap();

@@ -26,6 +26,7 @@ pub struct MockPlatformAdapter {
     windows: Mutex<HashMap<String, MockWindow>>,
     next_pid: AtomicU32,
     omit_window_on_next_launch: AtomicBool,
+    fail_next_list: AtomicBool,
     list_windows_calls: AtomicU32,
 }
 
@@ -35,6 +36,7 @@ impl MockPlatformAdapter {
             windows: Mutex::new(HashMap::new()),
             next_pid: AtomicU32::new(10_000),
             omit_window_on_next_launch: AtomicBool::new(false),
+            fail_next_list: AtomicBool::new(false),
             list_windows_calls: AtomicU32::new(0),
         }
     }
@@ -64,6 +66,10 @@ impl MockPlatformAdapter {
 
     pub fn list_windows_call_count(&self) -> u32 {
         self.list_windows_calls.load(Ordering::Relaxed)
+    }
+
+    pub fn fail_next_window_query(&self) {
+        self.fail_next_list.store(true, Ordering::Relaxed);
     }
 
     /// Opens a synthetic window without going through launch. Used to test rediscovery.
@@ -248,6 +254,9 @@ impl PlatformAdapter for MockPlatformAdapter {
         _request: &ListWindowsRequest,
     ) -> Result<Vec<PlatformWindow>, PlatformError> {
         self.list_windows_calls.fetch_add(1, Ordering::Relaxed);
+        if self.fail_next_list.swap(false, Ordering::Relaxed) {
+            return Err(PlatformError::internal("could not query desktop windows"));
+        }
         let windows = self
             .windows
             .lock()
