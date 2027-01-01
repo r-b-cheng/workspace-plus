@@ -152,7 +152,8 @@ mod tests {
 
     #[test]
     fn distinguishes_missing_accessibility_permission_from_transient_focus_failure() {
-        let permission = AppError::focus_denied(crate::platform::macos::ACCESSIBILITY_DENIED_MESSAGE);
+        let permission =
+            AppError::focus_denied(crate::platform::macos::ACCESSIBILITY_DENIED_MESSAGE);
         let json = serde_json::to_value(permission).unwrap();
         assert_eq!(json["details"], "accessibilityRequired");
         let transient = serde_json::to_value(AppError::focus_denied("retry")).unwrap();
