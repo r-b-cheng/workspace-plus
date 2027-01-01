@@ -5,7 +5,8 @@ use crate::domain::{
     RemoveWorkspaceAppResult, WorkspaceApp, WorkspaceAppWindow,
 };
 use crate::errors::AppError;
-use crate::services::AppService;
+use crate::platform::macos::AppScanFolder;
+use crate::services::{AppService, ScanFolderChange};
 
 #[tauri::command(rename_all = "camelCase")]
 pub fn list_workspace_apps(
@@ -38,6 +39,19 @@ pub fn search_installed_apps(
 #[tauri::command(rename_all = "camelCase")]
 pub async fn refresh_installed_apps(handle: AppHandle) -> Result<Vec<InstalledApp>, AppError> {
     super::run_blocking(move || handle.state::<AppService>().refresh_installed_apps()).await
+}
+
+#[tauri::command]
+pub fn list_app_scan_folders(state: State<AppService>) -> Result<Vec<AppScanFolder>, AppError> {
+    state.list_app_scan_folders()
+}
+
+#[tauri::command]
+pub async fn update_app_scan_folders(
+    handle: AppHandle,
+    change: ScanFolderChange,
+) -> Result<Vec<AppScanFolder>, AppError> {
+    super::run_blocking(move || handle.state::<AppService>().update_app_scan_folders(change)).await
 }
 
 #[tauri::command(rename_all = "camelCase")]

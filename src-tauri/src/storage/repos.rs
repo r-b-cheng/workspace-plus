@@ -357,6 +357,20 @@ pub fn installed_app_update_from_scan(
     Ok(())
 }
 
+pub fn installed_app_make_manual(
+    conn: &Connection,
+    id: &str,
+    fingerprint: &str,
+    now: &str,
+) -> Result<(), AppError> {
+    conn.execute(
+        "UPDATE installed_apps SET source = 'manual', scan_fingerprint = ?1, is_user_added = 1,
+         is_available = 1, updated_at = ?2 WHERE id = ?3",
+        params![fingerprint, now, id],
+    )?;
+    Ok(())
+}
+
 pub fn installed_app_mark_unavailable(conn: &Connection, id: &str, now: &str) -> Result<(), AppError> {
     conn.execute(
         "UPDATE installed_apps SET is_available = 0, updated_at = ?1 WHERE id = ?2",

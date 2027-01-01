@@ -67,6 +67,10 @@ pub fn run() {
             commands::apps::list_installed_apps,
             commands::apps::search_installed_apps,
             commands::apps::refresh_installed_apps,
+            #[cfg(target_os = "macos")]
+            commands::apps::list_app_scan_folders,
+            #[cfg(target_os = "macos")]
+            commands::apps::update_app_scan_folders,
             commands::apps::add_manual_app,
             commands::apps::launch_workspace_app,
             commands::apps::focus_workspace_app,

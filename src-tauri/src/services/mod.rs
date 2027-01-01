@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use base64::Engine;
 use rusqlite::Connection;
+use serde::Deserialize;
 
 use crate::domain::{
     normalize_shortcut, AppSettings, Asset, Canvas, CanvasAssetContent, CanvasEdge,
@@ -17,6 +18,7 @@ use crate::domain::{
     DEFAULT_QUICK_SWITCH_SHORTCUT, REGISTRATION_UNREGISTERED,
 };
 use crate::errors::AppError;
+use crate::platform::macos::{macos_manual_fingerprint, macos_scan_fingerprint, AppScanFolder};
 use crate::platform::{
     FocusWindowRequest, LaunchAppRequest, ListWindowsRequest, PlatformAdapter, PlatformWindow,
     ResolveManualAppTargetRequest, ScanInstalledAppsRequest, ScannedApp,
@@ -81,9 +83,19 @@ struct EmbedSession {
     preview_seq: u64,
 }
 
+const APP_SCAN_FOLDERS_KEY: &str = "macos.appScanFolders";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScanFolderChange {
+    Add(Vec<String>),
+    Remove(String),
+}
+
 /// Orchestrates repositories and the injectable platform adapter.
 pub struct AppService {
     conn: Mutex<Connection>,
+    app_scan: Mutex<()>,
     adapter: Arc<dyn PlatformAdapter>,
     paths: AppPaths,
     shortcut_registration: Mutex<ShortcutRegistrationState>,
@@ -100,6 +112,7 @@ impl AppService {
         let conn = open_database(&paths.db_path)?;
         let service = Self {
             conn: Mutex::new(conn),
+            app_scan: Mutex::new(()),
             adapter,
             paths,
             shortcut_registration: Mutex::new(ShortcutRegistrationState::default()),
@@ -342,22 +355,79 @@ impl AppService {
         let rows = storage::installed_app_list(&conn, Some(query))?;
         Ok(rows
             .iter()
+            .filter(|row| row.platform != "macos" || row.is_available)
             .map(|row| storage::to_installed_app_dto(row, bound.contains(&row.id)))
             .collect())
     }
 
+    pub fn list_app_scan_folders(&self) -> Result<Vec<AppScanFolder>, AppError> {
+        let conn = self.lock_db()?;
+        match storage::settings_get(&conn, APP_SCAN_FOLDERS_KEY)? {
+            Some(json) => Ok(serde_json::from_str(&json)?),
+            None => Ok(Vec::new()),
+        }
+    }
+
     pub fn refresh_installed_apps(&self) -> Result<Vec<InstalledApp>, AppError> {
-        let scanned = self
+        self.scan_apps(None)?;
+        self.list_installed_apps(None)
+    }
+
+    pub fn update_app_scan_folders(
+        &self,
+        change: ScanFolderChange,
+    ) -> Result<Vec<AppScanFolder>, AppError> {
+        self.scan_apps(Some(change))
+    }
+
+    fn scan_apps(&self, change: Option<ScanFolderChange>) -> Result<Vec<AppScanFolder>, AppError> {
+        // Serialize changes and refreshes without holding SQLite during external drive I/O.
+        let _scan = self
+            .app_scan
+            .lock()
+            .map_err(|_| AppError::internal("scan lock is poisoned"))?;
+        let mut folders = self.list_app_scan_folders()?;
+        let save_folders = change.is_some() || !folders.is_empty();
+        match change {
+            Some(ScanFolderChange::Add(paths)) => {
+                for path in paths {
+                    let folder = AppScanFolder::new(&path)?;
+                    if !folders.iter().any(|existing| existing.path == folder.path) {
+                        folders.push(folder);
+                    }
+                }
+            }
+            Some(ScanFolderChange::Remove(path)) => folders.retain(|folder| folder.path != path),
+            None => {}
+        }
+        let mut scanned = self
             .adapter
             .scan_installed_apps(&ScanInstalledAppsRequest { force_refresh: true })?;
+        for folder in &mut folders {
+            folder.scan(&mut scanned.apps);
+        }
         let mut conn = self.lock_db()?;
         let tx = conn.transaction()?;
         let now = now_utc();
         let mut seen = HashSet::new();
 
         for app in &scanned.apps {
+            let key = (app.platform.clone(), app.scan_fingerprint.clone());
+            if seen.contains(&key) {
+                continue;
+            }
+            if app.platform == "macos"
+                && storage::installed_app_find_by_fingerprint(
+                    &tx,
+                    "macos",
+                    &macos_manual_fingerprint(&app.launch_target),
+                )?
+                .is_some()
+            {
+                continue;
+            }
             merge_scanned_app(&tx, app, &now)?;
-            seen.insert((app.platform.clone(), app.scan_fingerprint.clone()));
+            seen.insert(key);
         }
 
         for existing in storage::installed_app_list_scan_managed(&tx)? {
@@ -367,9 +437,12 @@ impl AppService {
             }
         }
 
+        if save_folders {
+            let json = serde_json::to_string(&folders)?;
+            storage::settings_set(&tx, APP_SCAN_FOLDERS_KEY, Some(&json), None, &now)?;
+        }
         tx.commit()?;
-        drop(conn);
-        self.list_installed_apps(None)
+        Ok(folders)
     }
 
     pub fn add_manual_app(
@@ -390,11 +463,28 @@ impl AppService {
         }
 
         let now = now_utc();
-        let row = if let Some(existing) = storage::installed_app_find_by_fingerprint(
+        let mut existing = storage::installed_app_find_by_fingerprint(
             &tx,
             &resolved.platform,
             &resolved.scan_fingerprint,
-        )? {
+        )?;
+        if existing.is_none() && resolved.platform == "macos" {
+            // A manually selected app may have been scanned before its folder was removed.
+            if let Some(scanned) = storage::installed_app_find_by_fingerprint(
+                &tx,
+                "macos",
+                &macos_scan_fingerprint(&resolved.launch_target),
+            )? {
+                storage::installed_app_make_manual(
+                    &tx,
+                    &scanned.id,
+                    &resolved.scan_fingerprint,
+                    &now,
+                )?;
+                existing = storage::installed_app_get(&tx, &scanned.id)?;
+            }
+        }
+        let row = if let Some(existing) = existing {
             existing
         } else {
             let row = InstalledAppRow {
@@ -450,7 +540,12 @@ impl AppService {
             let app = storage::installed_app_get(&tx, installed_app_id)?
                 .filter(|row| row.deleted_at.is_none())
                 .ok_or_else(|| AppError::not_found("installed app not found"))?;
-            if !app.is_available {
+            // Removing a scan folder hides its apps from discovery. Existing bindings can
+            // still launch via the macOS adapter, which validates the bundle on disk.
+            if !app.is_available
+                && !(app.platform == "macos"
+                    && storage::workspace_app_find_active(&tx, workspace_id, &app.id)?.is_some())
+            {
                 return Err(AppError::installed_app_unavailable(
                     "installed app is not available",
                 ));
