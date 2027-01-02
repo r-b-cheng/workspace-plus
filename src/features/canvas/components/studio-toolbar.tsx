@@ -142,13 +142,13 @@ export function StudioToolbar({
     { id: 'select', label: t('选择'), icon: MousePointer2, key: 'V', pressed: active === 'select', run: () => choose('select') },
     { id: 'hand', label: t('抓手'), icon: Hand, key: 'H', pressed: hand, run: () => choose('hand') },
     { id: 'pen', label: t('画笔'), icon: Pencil, key: 'P', pressed: active === 'pen', run: () => choose('pen') },
-    { id: 'sticky', label: t('添加便签'), icon: StickyNote, key: 'N', run: () => onCreate('sticky') },
-    { id: 'todo', label: t('添加清单'), icon: ListChecks, run: () => onCreate('todo') },
     { id: 'text', label: t('文本'), icon: Type, key: 'T', pressed: active === 'text', run: () => choose('text') },
     {
       id: 'shapes', label: t('形状'), icon: shape?.[2] ?? Shapes, pressed: !!shape,
       run: () => setMenu(menu === 'shapes' ? null : 'shapes'),
     },
+    { id: 'sticky', label: t('添加便签'), icon: StickyNote, key: 'N', run: () => onCreate('sticky') },
+    { id: 'todo', label: t('添加清单'), icon: ListChecks, run: () => onCreate('todo') },
     { id: 'markdown', label: t('新建 Markdown'), icon: FilePlus2, run: () => onCreate('markdown') },
     { id: 'image', label: t('插入图片'), icon: ImagePlus, run: () => fileInput.current?.click() },
   ];
