@@ -239,6 +239,8 @@ export function installE2eMockInvoke() {
           .map(function (item) {
             return Object.assign({}, item);
           });
+      case 'list_app_scan_folders':
+        return [];
       case 'list_installed_apps':
         return withAlready(typeof args.workspaceId === 'string' ? args.workspaceId : undefined);
       case 'search_installed_apps': {

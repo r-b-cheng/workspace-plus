@@ -4,18 +4,26 @@ use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::process::Command;
 use std::ptr;
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSRunningApplication;
 
+use super::focus::{
+    ax_raise_success, ax_success, filter_closed_windows, focus_bound_window, focus_selected,
+    notes_window_title, reopened_minimized_ids, select_ax_window, DesktopWindow, FocusError,
+    Target,
+};
 use crate::platform::macos::logic::{
-    closed_window_error, decode_macos_window_id, encode_macos_window_id,
-    focus_denied_without_permission, window_belongs_to_app, MacosWindowKey, ResolvedMacosTarget,
+    decode_macos_window_id, encode_macos_window_id, focus_denied_without_permission,
+    window_belongs_to_app, ResolvedMacosTarget,
 };
 use crate::platform::rules::{launch_result_from_parts, split_launch_args};
-use crate::platform::{FocusWindowResult, LaunchAppRequest, LaunchResult, PlatformError, PlatformWindow};
+use crate::platform::{
+    FocusWindowResult, LaunchAppRequest, LaunchResult, PlatformError, PlatformWindow,
+};
 
 const WINDOW_MATCH_TIMEOUT: Duration = Duration::from_millis(2500);
 const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
@@ -24,7 +32,6 @@ const K_CF_NUMBER_SINT64_TYPE: c_int = 4;
 const K_CG_WINDOW_LIST_OPTION_ALL: u32 = 0;
 const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
 const K_AX_ERROR_SUCCESS: i32 = 0;
-const K_AX_ERROR_API_DISABLED: i32 = -25211;
 const PROC_ALL_PIDS: u32 = 1;
 const PROC_PIDPATHINFO_MAXSIZE: usize = 4096;
 
@@ -39,6 +46,8 @@ type CfIndex = isize;
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
     fn CFRelease(cf: CfTypeRef);
+    fn CFGetTypeID(cf: CfTypeRef) -> usize;
+    fn CFArrayGetTypeID() -> usize;
     fn CFStringCreateWithCString(
         alloc: CfTypeRef,
         c_str: *const c_char,
@@ -72,6 +81,7 @@ extern "C" {
 extern "C" {
     fn AXIsProcessTrusted() -> u8;
     fn AXUIElementCreateApplication(pid: i32) -> CfTypeRef;
+    fn AXUIElementSetMessagingTimeout(element: CfTypeRef, seconds: f32) -> i32;
     fn AXUIElementCopyAttributeValue(
         element: CfTypeRef,
         attribute: CfStringRef,
@@ -233,12 +243,77 @@ fn process_path_for_pid(pid: u32) -> Option<String> {
     }
 }
 
-pub fn list_top_level_windows() -> Result<Vec<PlatformWindow>, PlatformError> {
-    list_windows_including_bound(&HashSet::new())
+pub(super) fn list_workspace_windows(
+    request: &crate::platform::ListWindowsRequest,
+) -> Result<Vec<PlatformWindow>, PlatformError> {
+    use super::focus::{confirmed_remnants, empty_offscreen_sets};
+
+    if !request.closed_ids.is_empty() {
+        closed_windows().extend(request.closed_ids.iter().cloned());
+    }
+    if !request.watchdog {
+        return list_windows_including_bound(&request.bound_ids);
+    }
+
+    let mut windows = desktop_windows(&request.bound_ids, true)?;
+    let sample = |windows: &[DesktopWindow]| {
+        empty_offscreen_sets(windows, &request.bound_ids, |pid| {
+            matches!(ax_windows(pid, true), Err(FocusError::EmptyWindows))
+        })
+    };
+    let first = sample(&windows);
+    if !first.is_empty() {
+        // Finish confirmation on the watchdog thread before publishing a
+        // replacement binding. Hold neither the database nor the remnant lock.
+        thread::sleep(Duration::from_millis(600));
+        windows = desktop_windows(&request.bound_ids, true)?;
+        let closed = confirmed_remnants(&first, sample(&windows));
+        windows.retain(|entry| !closed.contains(&entry.window.native_window_id));
+        closed_windows().extend(closed);
+    }
+    Ok(windows.into_iter().map(|entry| entry.window).collect())
 }
 
-pub fn list_windows_including_bound(bound: &HashSet<String>) -> Result<Vec<PlatformWindow>, PlatformError> {
+pub fn list_top_level_windows() -> Result<Vec<PlatformWindow>, PlatformError> {
+    // Launch polls every 80 ms. Keep passive AX probes out of that loop.
+    Ok(desktop_windows(&HashSet::new(), false)?
+        .into_iter()
+        .map(|w| w.window)
+        .collect())
+}
+
+// Shared by focus, launch matching and the watchdog. Never hold the lock
+// across a native query or while waiting for an animation.
+fn closed_windows() -> MutexGuard<'static, HashSet<String>> {
+    static CLOSED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+    CLOSED.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+pub(super) fn window_is_open(id: &str) -> bool {
+    !closed_windows().contains(id)
+}
+
+pub fn list_windows_including_bound(
+    bound: &HashSet<String>,
+) -> Result<Vec<PlatformWindow>, PlatformError> {
+    Ok(desktop_windows(bound, true)?
+        .into_iter()
+        .map(|w| w.window)
+        .collect())
+}
+
+fn desktop_windows(
+    bound: &HashSet<String>,
+    recheck_closed: bool,
+) -> Result<Vec<DesktopWindow>, PlatformError> {
     let self_pid = std::process::id();
+    // Observe even redacted remnants until CG actually drops their IDs.
+    let tracked = closed_windows().clone();
+    let probe_pids: HashSet<_> = tracked
+        .iter()
+        .filter(|_| recheck_closed)
+        .filter_map(|id| decode_macos_window_id(id).map(|key| key.process_id))
+        .collect();
     let info = unsafe {
         CGWindowListCopyWindowInfo(
             K_CG_WINDOW_LIST_OPTION_ALL | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS,
@@ -260,22 +335,42 @@ pub fn list_windows_including_bound(bound: &HashSet<String>) -> Result<Vec<Platf
         if item.is_null() {
             continue;
         }
-        let Some(window) = describe_window(item, self_pid, bound, &mut path_cache, registered_executable)
-        else {
+        let Some(window) = describe_window(
+            item,
+            self_pid,
+            |pid, id| bound.contains(id) || tracked.contains(id) || probe_pids.contains(&pid),
+            &mut path_cache,
+            registered_executable,
+        ) else {
             continue;
         };
         windows.push(window);
     }
+    // Never hold the remnant lock while messaging another process.
+    if !probe_pids.is_empty() {
+        if is_process_trusted() {
+            let reopened = reopened_minimized_ids(&windows, &tracked, sole_minimized_title);
+            closed_windows().retain(|id| !reopened.contains(id));
+        }
+        // Unbound redacted siblings veto ambiguous reuse, but are not discoverable.
+        windows.retain(|w| {
+            w.onscreen
+                || !w.redacted
+                || bound.contains(&w.window.native_window_id)
+                || tracked.contains(&w.window.native_window_id)
+        });
+    }
+    filter_closed_windows(&mut windows, &tracked, &mut closed_windows());
     Ok(windows)
 }
 
 fn describe_window(
     dict: CfTypeRef,
     self_pid: u32,
-    bound: &HashSet<String>,
+    include_redacted: impl FnOnce(u32, &str) -> bool,
     path_cache: &mut std::collections::HashMap<u32, Option<String>>,
     appkit_path: impl FnOnce(u32) -> Option<String>,
-) -> Option<PlatformWindow> {
+) -> Option<DesktopWindow> {
     let layer = dict_i64(dict, "kCGWindowLayer").unwrap_or(-1);
     if layer != 0 {
         return None;
@@ -289,29 +384,33 @@ fn describe_window(
         return None;
     }
     let native_window_id = encode_macos_window_id(pid, window_number);
-    let title = dict_string(dict, "kCGWindowName")
-        .filter(|title| !title.trim().is_empty())
-        .or_else(|| {
-            // macOS can redact titles. Avoid counting the many offscreen,
-            // unnamed backing windows that browsers also own.
-            if !bound.contains(&native_window_id)
-                && dict_value(dict, "kCGWindowIsOnscreen")? != unsafe { kCFBooleanTrue }
-            {
-                return None;
-            }
-            dict_string(dict, "kCGWindowOwnerName")
-        })?;
+    let onscreen = dict_value(dict, "kCGWindowIsOnscreen") == Some(unsafe { kCFBooleanTrue });
+    let title = dict_string(dict, "kCGWindowName").filter(|title| !title.trim().is_empty());
+    let redacted = title.is_none();
+    let title = match title {
+        Some(title) => title,
+        None if include_redacted(pid, &native_window_id) => {
+            dict_string(dict, "kCGWindowOwnerName").unwrap_or_default()
+        }
+        // Avoid discovering offscreen, unnamed backing windows.
+        None if onscreen => dict_string(dict, "kCGWindowOwnerName")?,
+        None => return None,
+    };
     let process_path = path_cache
         .entry(pid)
         // After an in-place update proc_pidpath can point at a temporary
         // code_sign_clone .app.bundle while AppKit retains the launch URL.
         .or_insert_with(|| appkit_path(pid).or_else(|| process_path_for_pid(pid)))
         .clone();
-    Some(PlatformWindow {
-        native_window_id,
-        process_id: Some(pid),
-        title,
-        process_path,
+    Some(DesktopWindow {
+        onscreen,
+        redacted,
+        window: PlatformWindow {
+            native_window_id,
+            process_id: Some(pid),
+            title,
+            process_path,
+        },
     })
 }
 
@@ -412,116 +511,101 @@ fn find_pid_for_target(target: &ResolvedMacosTarget) -> Option<u32> {
 }
 
 pub fn focus_window(native_window_id: &str) -> Result<FocusWindowResult, PlatformError> {
-    let key = decode_macos_window_id(native_window_id).ok_or_else(closed_window_error)?;
-    let current = list_windows_including_bound(&HashSet::from([native_window_id.to_owned()]))?;
-    let Some(found) = current.iter().find(|window| {
-        decode_macos_window_id(&window.native_window_id).as_ref() == Some(&key)
-    }) else {
-        return Err(closed_window_error());
-    };
+    focus_bound_window(
+        native_window_id,
+        |bound| desktop_windows(bound, false),
+        raise_window,
+        |ids| {
+            closed_windows().extend(ids);
+        },
+    )
+}
 
+fn attribute(name: &str) -> Result<OwnedCf, PlatformError> {
+    cf_string(name)
+        .ok_or_else(|| PlatformError::internal("failed to allocate accessibility attribute"))
+}
+
+const PROBE_TIMEOUT_SECONDS: f32 = 0.1;
+
+fn ax_windows(pid: u32, probe: bool) -> Result<(OwnedCf, OwnedCf, CfIndex), FocusError> {
     if !is_process_trusted() {
-        return Err(focus_denied_without_permission());
+        return Err(focus_denied_without_permission().into());
     }
 
-    raise_window(&key, &found.title)
-}
-
-fn ax_success(code: i32) -> Result<(), PlatformError> {
-    match code {
-        K_AX_ERROR_SUCCESS => Ok(()),
-        K_AX_ERROR_API_DISABLED => Err(focus_denied_without_permission()),
-        _ => Err(PlatformError::focus_denied("系统未能切换目标窗口，请稍后重试。")),
+    let app = OwnedCf::from_create(unsafe { AXUIElementCreateApplication(pid as i32) })
+        .ok_or(FocusError::Retry)?;
+    if probe {
+        ax_success(unsafe { AXUIElementSetMessagingTimeout(app.as_ptr(), PROBE_TIMEOUT_SECONDS) })?;
     }
-}
-
-fn ax_raise_success(code: i32) -> Result<(), PlatformError> {
-    match code {
-        K_AX_ERROR_SUCCESS | -25205 | -25206 => Ok(()),
-        _ => ax_success(code),
-    }
-}
-
-fn raise_window(key: &MacosWindowKey, title: &str) -> Result<FocusWindowResult, PlatformError> {
-    let app = OwnedCf::from_create(unsafe { AXUIElementCreateApplication(key.process_id as i32) })
-        .ok_or_else(closed_window_error)?;
-    let app_name = autoreleasepool(|_| {
-        let running =
-            NSRunningApplication::runningApplicationWithProcessIdentifier(key.process_id as i32)?;
-        Some(running.localizedName()?.to_string())
-    });
-    let frontmost = cf_string("AXFrontmost").ok_or_else(|| {
-        PlatformError::internal("failed to allocate accessibility attribute")
-    })?;
-    ax_success(unsafe {
-        AXUIElementSetAttributeValue(app.as_ptr(), frontmost.as_ptr(), kCFBooleanTrue)
-    })?;
-    let restored = raise_named_ax_window(app.as_ptr(), title, app_name.as_deref())?;
-    if restored.is_none() && !list_top_level_windows()?.iter().any(|window| {
-        decode_macos_window_id(&window.native_window_id).as_ref() == Some(key)
-    }) {
-        return Err(closed_window_error());
-    }
-    Ok(FocusWindowResult { focused: true, restored: restored.unwrap_or(false) })
-}
-
-// Chrome appends " - Google Chrome" and sometimes " (Incognito)" to
-// AXTitle, while Core Graphics reports just the document title.
-fn has_app_suffix(ax_title: &str, title: &str, app_name: &str) -> bool {
-    let Some(suffix) = ax_title
-        .strip_prefix(title)
-        .and_then(|rest| rest.strip_prefix(" - "))
-        .and_then(|rest| rest.strip_prefix(app_name))
-    else {
-        return false;
-    };
-    suffix.is_empty() || (suffix.starts_with(" (") && suffix.ends_with(')'))
-}
-
-fn select_ax_window(titles: &[Option<String>], title: &str, app_name: Option<&str>) -> Option<usize> {
-    let exact: Vec<_> = titles.iter().enumerate()
-        .filter(|(_, candidate)| candidate.as_deref() == Some(title))
-        .map(|(index, _)| index).collect();
-    if let [index] = exact.as_slice() {
-        return Some(*index);
-    }
-    if !exact.is_empty() {
-        return None;
-    }
-    let decorated: Vec<_> = titles.iter().enumerate()
-        .filter(|(_, candidate)| match (candidate.as_deref(), app_name) {
-            (Some(candidate), Some(app)) => has_app_suffix(candidate, title, app),
-            _ => false,
-        })
-        .map(|(index, _)| index).collect();
-    match decorated.as_slice() {
-        [index] => Some(*index),
-        [] if titles.len() == 1 && titles[0].as_deref().is_none_or(|value| value.trim().is_empty()) => Some(0),
-        _ => None,
-    }
-}
-
-fn raise_named_ax_window(app: CfTypeRef, title: &str, app_name: Option<&str>) -> Result<Option<bool>, PlatformError> {
-    let attribute = |name| cf_string(name).ok_or_else(|| {
-        PlatformError::internal("failed to allocate accessibility attribute")
-    });
     let windows_attr = attribute("AXWindows")?;
     let mut value: CfTypeRef = ptr::null();
-    let err = unsafe { AXUIElementCopyAttributeValue(app, windows_attr.as_ptr(), &mut value) };
+    let err =
+        unsafe { AXUIElementCopyAttributeValue(app.as_ptr(), windows_attr.as_ptr(), &mut value) };
     let windows = OwnedCf::from_create(value);
     ax_success(err)?;
-    let windows = windows.ok_or_else(closed_window_error)?;
+    let windows = windows.ok_or(FocusError::Retry)?;
+    if unsafe { CFGetTypeID(windows.as_ptr()) != CFArrayGetTypeID() } {
+        return Err(FocusError::Retry);
+    }
+    let count = unsafe { CFArrayGetCount(windows.as_ptr()) };
+    if count == 0 {
+        return Err(FocusError::EmptyWindows);
+    }
+    Ok((app, windows, count))
+}
+
+fn app_identity(pid: u32) -> Option<(String, bool)> {
+    autoreleasepool(|_| {
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid as i32)?;
+        let notes = app
+            .bundleIdentifier()
+            .is_some_and(|id| id.to_string() == "com.apple.Notes");
+        Some((app.localizedName()?.to_string(), notes))
+    })
+}
+
+// Read-only evidence for a missed onscreen interval. A timeout, missing value
+// or multiple AX windows leaves the ID suppressed until a later snapshot.
+fn sole_minimized_title(pid: u32) -> Option<String> {
+    let (_app, windows, count) = ax_windows(pid, true).ok()?;
+    if count != 1 {
+        return None;
+    }
+    let element = unsafe { CFArrayGetValueAtIndex(windows.as_ptr(), 0) };
+    if element.is_null() {
+        return None;
+    }
+    ax_success(unsafe { AXUIElementSetMessagingTimeout(element, PROBE_TIMEOUT_SECONDS) }).ok()?;
+    let read = |name| {
+        let key = attribute(name).ok()?;
+        let mut value = ptr::null();
+        let err = unsafe { AXUIElementCopyAttributeValue(element, key.as_ptr(), &mut value) };
+        let owned = OwnedCf::from_create(value);
+        ax_success(err).ok()?;
+        owned
+    };
+    if read("AXMinimized")?.as_ptr() != unsafe { kCFBooleanTrue } {
+        return None;
+    }
+    let title =
+        cf_string_to_rust(read("AXTitle")?.as_ptr()).filter(|title| !title.trim().is_empty())?;
+    match app_identity(pid) {
+        Some((name, true)) => Some(notes_window_title(title, &name)),
+        _ => Some(title),
+    }
+}
+
+fn raise_window(pid: u32, target: Target<'_>, restored: &mut bool) -> Result<(), FocusError> {
+    let (app, windows, count) = ax_windows(pid, false)?;
+    let identity = app_identity(pid);
 
     let title_attr = attribute("AXTitle")?;
-    let minimized_attr = attribute("AXMinimized")?;
-    let raise_action = attribute("AXRaise")?;
-    let count = unsafe { CFArrayGetCount(windows.as_ptr()) };
-    let mut candidates = Vec::new();
     let mut titles = Vec::new();
     for index in 0..count {
         let element = unsafe { CFArrayGetValueAtIndex(windows.as_ptr(), index) };
         if element.is_null() {
-            continue;
+            return Err(FocusError::Retry);
         }
         let mut title_value: CfTypeRef = ptr::null();
         let title_err = unsafe {
@@ -529,34 +613,58 @@ fn raise_named_ax_window(app: CfTypeRef, title: &str, app_name: Option<&str>) ->
         };
         let owned = OwnedCf::from_create(title_value);
         let ax_title = match title_err {
-            K_AX_ERROR_SUCCESS => owned.as_ref().and_then(|item| cf_string_to_rust(item.as_ptr())),
+            K_AX_ERROR_SUCCESS => owned
+                .as_ref()
+                .and_then(|item| cf_string_to_rust(item.as_ptr())),
             -25205 | -25212 => None,
-            error => { ax_success(error)?; None },
+            error => {
+                ax_success(error)?;
+                None
+            }
         };
-        titles.push(ax_title);
-        candidates.push(element);
+        titles.push(match &identity {
+            Some((name, true)) if target.title == Some(name.as_str()) => {
+                ax_title.map(|title| notes_window_title(title, name))
+            }
+            _ => ax_title,
+        });
     }
-    let Some(chosen) = select_ax_window(&titles, title, app_name) else {
-        return Ok(None);
-    };
-    let element = candidates[chosen];
+    let app_name = identity.as_ref().map(|(name, _)| name.as_str());
+    let chosen = select_ax_window(&titles, &target, app_name).ok_or(FocusError::Retry)?;
+    let element = unsafe { CFArrayGetValueAtIndex(windows.as_ptr(), chosen as CfIndex) };
+    let minimized_attr = attribute("AXMinimized")?;
     let mut minimized_value: CfTypeRef = ptr::null();
     let min_err = unsafe {
         AXUIElementCopyAttributeValue(element, minimized_attr.as_ptr(), &mut minimized_value)
     };
     let minimized = OwnedCf::from_create(minimized_value);
-    let restored = match min_err {
-        K_AX_ERROR_SUCCESS if minimized.as_ref().is_some_and(|value| value.as_ptr() == unsafe { kCFBooleanTrue }) => {
-            ax_success(unsafe {
-                AXUIElementSetAttributeValue(element, minimized_attr.as_ptr(), kCFBooleanFalse)
-            })?;
-            true
+    // Unsupported is permanent. No value during an animation needs a fresh AX element.
+    if min_err != -25205 {
+        ax_success(min_err)?;
+        if minimized.is_none() {
+            return Err(FocusError::Retry);
         }
-        K_AX_ERROR_SUCCESS | -25205 | -25212 => false,
-        error => { ax_success(error)?; false },
-    };
-    ax_raise_success(unsafe { AXUIElementPerformAction(element, raise_action.as_ptr()) })?;
-    Ok(Some(restored))
+    }
+    focus_selected(
+        minimized
+            .as_ref()
+            .is_some_and(|v| v.as_ptr() == unsafe { kCFBooleanTrue }),
+        restored,
+        || unsafe {
+            AXUIElementSetAttributeValue(element, minimized_attr.as_ptr(), kCFBooleanFalse)
+        },
+        || {
+            let frontmost = attribute("AXFrontmost")?;
+            ax_success(unsafe {
+                AXUIElementSetAttributeValue(app.as_ptr(), frontmost.as_ptr(), kCFBooleanTrue)
+            })?;
+            let raise_action = attribute("AXRaise")?;
+            ax_raise_success(
+                unsafe { AXUIElementPerformAction(element, raise_action.as_ptr()) },
+                target.sole_window && count == 1,
+            )
+        },
+    )
 }
 
 #[cfg(test)]
@@ -569,42 +677,6 @@ mod tests {
     use core_foundation::number::CFNumber;
     use core_foundation::string::CFString;
     use std::collections::HashMap;
-
-    #[test]
-    fn focus_does_not_raise_an_unrelated_or_ambiguous_ax_window() {
-        let titles = vec![Some("other".into())];
-        assert_eq!(select_ax_window(&titles, "target", None), None);
-        assert_eq!(select_ax_window(&[None], "target", None), Some(0));
-        assert_eq!(select_ax_window(&[Some("target".into()), Some("target".into())], "target", None), None);
-        assert_eq!(select_ax_window(&[Some("New Tab - Google Chrome (Incognito)".into())], "New Tab", Some("Google Chrome")), Some(0));
-        assert_eq!(select_ax_window(&[Some("New Tab - Google Chrome (Incognito)".into()), Some("Other".into())], "New Tab", Some("Google Chrome")), Some(0));
-    }
-
-    #[test]
-    fn accessibility_errors_are_not_reported_as_focused() {
-        assert!(ax_success(0).is_ok());
-        for code in [-25200, -25205, -25211] {
-            assert_eq!(ax_success(code).unwrap_err().code.as_str(), "FocusDenied");
-        }
-    }
-
-    #[test]
-    fn unsupported_raise_action_keeps_successful_app_activation() {
-        assert!(ax_raise_success(0).is_ok());
-        assert!(ax_raise_success(-25205).is_ok());
-        assert!(ax_raise_success(-25206).is_ok());
-        assert_eq!(ax_raise_success(-25211).unwrap_err().code.as_str(), "FocusDenied");
-        assert_eq!(ax_raise_success(-25200).unwrap_err().code.as_str(), "FocusDenied");
-    }
-
-    #[test]
-    fn accessibility_title_matches_browser_suffix_without_matching_longer_page_titles() {
-        let matches = |ax_title| has_app_suffix(ax_title, "New Tab", "Google Chrome");
-        assert!(matches("New Tab - Google Chrome"));
-        assert!(matches("New Tab - Google Chrome (Incognito)"));
-        assert!(!matches("New Tab - Docs - Google Chrome"));
-        assert!(!matches("New Tab - Google Chrome Beta"));
-    }
 
     fn window_info(number: i32, layer: i32, title: Option<&str>, visible: bool) -> CFDictionary {
         let mut fields = vec![
@@ -635,12 +707,16 @@ mod tests {
         let info = window_info(74, 0, Some("Minimized"), false);
         let mut cache = HashMap::new();
         let pid = std::process::id();
-        let bound = HashSet::new();
-        assert!(describe_window(info.as_CFTypeRef(), pid, &bound, &mut cache, |_| None).is_none());
-        let window = describe_window(info.as_CFTypeRef(), 1, &bound, &mut cache, |_| None).unwrap();
-        assert_eq!(window.title, "Minimized");
+        assert!(
+            describe_window(info.as_CFTypeRef(), pid, |_, _| false, &mut cache, |_| None).is_none()
+        );
+        let window =
+            describe_window(info.as_CFTypeRef(), 1, |_, _| false, &mut cache, |_| None).unwrap();
+        assert!(!window.redacted);
+        assert!(!window.onscreen);
+        assert_eq!(window.window.title, "Minimized");
         assert_eq!(
-            window.process_path.unwrap(),
+            window.window.process_path.unwrap(),
             process_path_for_pid(pid).unwrap()
         );
     }
@@ -651,9 +727,45 @@ mod tests {
         let id = encode_macos_window_id(std::process::id(), 90);
         let mut cache = HashMap::new();
         let bound = HashSet::from([id.clone()]);
-        let window = describe_window(info.as_CFTypeRef(), 1, &bound, &mut cache, |_| None).unwrap();
-        assert_eq!(window.native_window_id, id);
-        assert_eq!(window.title, "Browser");
+        let window = describe_window(
+            info.as_CFTypeRef(),
+            1,
+            |_, id| bound.contains(id),
+            &mut cache,
+            |_| None,
+        )
+        .unwrap();
+        assert_eq!(window.window.native_window_id, id);
+        assert_eq!(window.window.title, "Browser");
+        assert!(window.redacted);
+        let result = focus_bound_window(
+            &id,
+            |bound| {
+                Ok(describe_window(
+                    info.as_CFTypeRef(),
+                    1,
+                    |_, id| bound.contains(id),
+                    &mut cache,
+                    |_| None,
+                )
+                .into_iter()
+                .collect())
+            },
+            |_, target, restored| {
+                assert_eq!(
+                    select_ax_window(&[Some("Paper draft".into())], &target, Some("Browser")),
+                    Some(0)
+                );
+                if !*restored {
+                    *restored = true;
+                    return Err(FocusError::Retry);
+                }
+                Ok(())
+            },
+            |_| panic!("restored window should not be filtered"),
+        )
+        .unwrap();
+        assert!(result.focused && result.restored);
     }
 
     #[test]
@@ -670,10 +782,20 @@ mod tests {
         ]
         .iter()
         .filter_map(|info| {
-            describe_window(info.as_CFTypeRef(), 1, &HashSet::new(), &mut cache, |pid| {
-                assert_eq!(pid, std::process::id());
-                lookups += 1;
-                Some(path.into())
+            describe_window(
+                info.as_CFTypeRef(),
+                1,
+                |_, _| false,
+                &mut cache,
+                |pid| {
+                    assert_eq!(pid, std::process::id());
+                    lookups += 1;
+                    Some(path.into())
+                },
+            )
+            .map(|entry| {
+                assert!(entry.onscreen);
+                entry.window
             })
         })
         .collect();

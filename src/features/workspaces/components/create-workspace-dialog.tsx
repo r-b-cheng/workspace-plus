@@ -77,7 +77,7 @@ export function CreateWorkspaceDialog({
               data-testid="create-workspace-name-input"
               value={name}
               maxLength={120}
-              placeholder={t('例如：论文写作')}
+              placeholder={t('例如：日常办公')}
               onChange={(event) => {
                 setName(event.target.value);
                 if (nameError && event.target.value.trim()) {

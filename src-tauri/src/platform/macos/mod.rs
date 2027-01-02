@@ -4,13 +4,21 @@
 //! parsing, path checks, opaque ids, and permission copy. Native `open` /
 //! window / Accessibility calls live behind `cfg(target_os = "macos")`.
 
+#[cfg(any(test, target_os = "macos"))]
+mod focus;
 mod logic;
 mod plist;
+mod scan_folders;
 
 pub(crate) use logic::window_belongs_to_app;
+pub(crate) use logic::{macos_manual_fingerprint, macos_scan_fingerprint};
+pub use scan_folders::{AppScanFolder, ScanStatus};
 
 #[cfg(target_os = "macos")]
 mod native;
+
+#[cfg(target_os = "macos")]
+pub use native::is_process_trusted;
 
 use crate::platform::{
     FocusWindowRequest, FocusWindowResult, LaunchAppRequest, LaunchResult, ListWindowsRequest,
@@ -65,7 +73,7 @@ impl PlatformAdapter for MacOsPlatformAdapter {
     ) -> Result<Vec<PlatformWindow>, PlatformError> {
         #[cfg(target_os = "macos")]
         {
-            native::list_windows_including_bound(&request.bound_ids)
+            native::list_workspace_windows(request)
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -73,7 +81,16 @@ impl PlatformAdapter for MacOsPlatformAdapter {
         }
     }
 
-    fn focus_window(&self, request: &FocusWindowRequest) -> Result<FocusWindowResult, PlatformError> {
+    #[cfg(target_os = "macos")]
+    fn window_is_open(&self, native_window_id: &str) -> bool {
+        // A watchdog snapshot may predate the focus result.
+        native::window_is_open(native_window_id)
+    }
+
+    fn focus_window(
+        &self,
+        request: &FocusWindowRequest,
+    ) -> Result<FocusWindowResult, PlatformError> {
         #[cfg(target_os = "macos")]
         {
             native::focus_window(&request.native_window_id)

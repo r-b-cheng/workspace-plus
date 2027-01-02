@@ -26,15 +26,16 @@ export function MarkdownCardNode({ id, data, selected }: NodeProps<Node<CanvasFl
     <div className="relative h-full w-full" data-testid={`canvas-markdown-node-${id}`}>
       <div
         className={cn(
-          'h-full w-full overflow-hidden rounded-[10px] border border-border bg-[#fffef6] shadow-sm',
+          'flex h-full w-full flex-col overflow-hidden rounded-[10px] border border-border shadow-sm',
+          data.color ? 'bg-[#fffef6]' : 'bg-card text-card-foreground',
           selected && 'ring-2 ring-ring',
         )}
         style={data.color ? { background: data.color } : undefined}
       >
         <NodeResizer minWidth={180} minHeight={120} isVisible={selected} />
-        <div className="flex items-center justify-between gap-2 border-b border-border/70 px-2.5 py-1.5">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-2.5 py-1.5">
           <span className="truncate text-xs font-medium text-muted-foreground">{data.title ?? 'Markdown'}</span>
-          <div className="flex items-center gap-1">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
             <select
               className="nodrag nowheel nopan rounded border-0 bg-transparent px-1 py-0.5 text-xs text-muted-foreground"
               aria-label={t('字号')}
@@ -69,7 +70,7 @@ export function MarkdownCardNode({ id, data, selected }: NodeProps<Node<CanvasFl
             ) : null}
           </div>
         </div>
-        <div className="h-[calc(100%-34px)] overflow-auto p-2">
+        <div className="nowheel min-h-0 flex-1 overflow-auto overscroll-contain p-2">
           {editing ? (
             <MarkdownEditor
               value={data.contentMarkdown ?? ''}
@@ -79,7 +80,7 @@ export function MarkdownCardNode({ id, data, selected }: NodeProps<Node<CanvasFl
             />
           ) : (
             <div
-              className="canvas-markdown-preview h-full"
+              className="canvas-markdown-preview min-h-full"
               style={{ fontSize }}
               data-testid={`markdown-preview-${id}`}
               onDoubleClick={() => setEditing(true)}

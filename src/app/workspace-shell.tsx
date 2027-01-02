@@ -62,6 +62,8 @@ export function WorkspaceShell() {
 
   const workspaceApps = useWorkspaceAppStore((state) => state.workspaceApps);
   const installedApps = useWorkspaceAppStore((state) => state.installedApps);
+  const appScanFolders = useWorkspaceAppStore((state) => state.appScanFolders);
+  const addAppScanFolders = useWorkspaceAppStore((state) => state.addAppScanFolders);
   const appDialogOpen = useWorkspaceAppStore((state) => state.appDialogOpen);
   const appSearchQuery = useWorkspaceAppStore((state) => state.appSearchQuery);
   const installedAppsLoading = useWorkspaceAppStore((state) => state.installedAppsLoading);
@@ -450,6 +452,13 @@ export function WorkspaceShell() {
         open={appDialogOpen}
         query={appSearchQuery}
         apps={installedApps}
+        scanFolders={appScanFolders ?? []}
+        onAddScanFolders={() => {
+          if (selectedWorkspaceId) void addAppScanFolders(selectedWorkspaceId);
+        }}
+        onRemoveScanFolder={(path) => {
+          if (selectedWorkspaceId) void refreshInstalledApps(selectedWorkspaceId, { remove: path });
+        }}
         loading={installedAppsLoading}
         refreshing={refreshingInstalledApps}
         launchingAppIds={launchingInstalledAppIds}

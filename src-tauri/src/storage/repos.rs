@@ -357,6 +357,20 @@ pub fn installed_app_update_from_scan(
     Ok(())
 }
 
+pub fn installed_app_make_manual(
+    conn: &Connection,
+    id: &str,
+    fingerprint: &str,
+    now: &str,
+) -> Result<(), AppError> {
+    conn.execute(
+        "UPDATE installed_apps SET source = 'manual', scan_fingerprint = ?1, is_user_added = 1,
+         is_available = 1, updated_at = ?2 WHERE id = ?3",
+        params![fingerprint, now, id],
+    )?;
+    Ok(())
+}
+
 pub fn installed_app_mark_unavailable(conn: &Connection, id: &str, now: &str) -> Result<(), AppError> {
     conn.execute(
         "UPDATE installed_apps SET is_available = 0, updated_at = ?1 WHERE id = ?2",
@@ -700,6 +714,19 @@ pub fn native_window_bound_external_ids(
            AND (?1 IS NULL OR nw.workspace_app_id != ?1)",
     )?;
     let rows = stmt.query_map(params![except_workspace_app_id], |row| row.get(0))?;
+    collect_rows(rows)
+}
+
+#[cfg(target_os = "macos")]
+pub fn closed_macos_window_ids(conn: &Connection) -> Result<Vec<String>, AppError> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT nw.external_window_id FROM native_windows nw
+         JOIN workspace_apps wa ON wa.id = nw.workspace_app_id
+         WHERE wa.deleted_at IS NULL AND wa.status = 'window_closed'
+           AND nw.deleted_at IS NULL AND nw.status = 'closed'
+           AND nw.external_window_id LIKE 'macwin:%'",
+    )?;
+    let rows = stmt.query_map([], |row| row.get(0))?;
     collect_rows(rows)
 }
 

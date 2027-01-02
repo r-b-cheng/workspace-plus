@@ -129,7 +129,7 @@ export function SettingsDialog({
             {t('注册状态：')}{t(statusLabel(settings?.registrationStatus))}
           </p>
           <p className="text-sm text-muted-foreground" data-testid="settings-macos-accessibility-hint">
-            {t('在 macOS 上，把窗口切到前面需要辅助功能权限。到系统设置 → 隐私与安全性 → 辅助功能里勾选本应用。没勾选时不会假装切换成功。')}
+            {t('请在系统设置 → 隐私与安全性 → 辅助功能中允许 Workspace Plus 将窗口置前。')}
           </p>
           {lastError ? (
             <p className="text-sm text-destructive" data-testid="settings-last-error">

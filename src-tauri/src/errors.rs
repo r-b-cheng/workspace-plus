@@ -101,11 +101,16 @@ impl Serialize for AppError {
         struct Body<'a> {
             code: &'a str,
             message: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            details: Option<&'static str>,
         }
 
         Body {
             code: &self.code,
             message: &self.message,
+            details: (self.code == codes::FOCUS_DENIED
+                && self.message == crate::platform::macos::ACCESSIBILITY_DENIED_MESSAGE)
+                .then_some("accessibilityRequired"),
         }
         .serialize(serializer)
     }
@@ -144,6 +149,16 @@ impl From<crate::platform::PlatformError> for AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_missing_accessibility_permission_from_transient_focus_failure() {
+        let permission =
+            AppError::focus_denied(crate::platform::macos::ACCESSIBILITY_DENIED_MESSAGE);
+        let json = serde_json::to_value(permission).unwrap();
+        assert_eq!(json["details"], "accessibilityRequired");
+        let transient = serde_json::to_value(AppError::focus_denied("retry")).unwrap();
+        assert!(transient.get("details").is_none());
+    }
 
     #[test]
     fn serializes_code_and_message() {

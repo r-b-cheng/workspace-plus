@@ -42,7 +42,7 @@ export function AppSearchResults({
         const launching = launchingAppIds.includes(app.id);
         return (
           <button
-            className="flex justify-between rounded-lg bg-[#f8fbff] p-3 text-left disabled:opacity-60"
+            className="flex min-w-0 justify-between gap-2 rounded-lg bg-[#f8fbff] p-3 text-left disabled:opacity-60"
             key={app.id}
             type="button"
             data-testid={`installed-app-result-${app.id}`}
@@ -52,7 +52,7 @@ export function AppSearchResults({
             <span className="grid min-w-0 gap-1">
               <span className="truncate">{app.name}</span>
               {app.displayPath ? (
-                <small className="truncate text-muted-foreground">{app.displayPath}</small>
+                <small className="truncate text-muted-foreground" title={app.displayPath}>{app.displayPath}</small>
               ) : null}
             </span>
             <small className="shrink-0 text-muted-foreground" data-testid={`installed-app-action-${app.id}`}>

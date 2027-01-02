@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use workspace_hub_lib::platform::macos::{accessibility_denied_message, is_process_trusted};
 use workspace_hub_lib::platform::{
     FocusWindowRequest, LaunchAppRequest, ListWindowsRequest, PlatformAdapter,
     ResolveManualAppTargetRequest, ScanInstalledAppsRequest,
@@ -100,20 +101,26 @@ fn native_scan_launch_and_focus() {
         "a successful launch may omit a window, but should still report a process when possible"
     );
 
-    if let Some(native_window_id) = launched.native_window_id.clone() {
-        match adapter.focus_window(&FocusWindowRequest {
-            native_window_id: native_window_id.clone(),
-        }) {
-            Ok(focused) => assert!(focused.focused),
-            Err(err) => {
-                assert_eq!(err.code.as_str(), "FocusDenied");
-                assert!(
-                    err.message.contains("辅助功能") || err.message.contains("系统设置"),
-                    "denied focus must explain system settings: {}",
-                    err.message
-                );
-            }
-        }
+    // open may reuse TextEdit, in which case the launcher only reports a PID.
+    // Never focus an unrelated desktop window to probe Accessibility permission.
+    let native_window_id = launched.native_window_id.unwrap_or_else(|| {
+        let pid = launched.process_id.expect("TextEdit PID");
+        adapter
+            .list_windows(&ListWindowsRequest::default())
+            .expect("list TextEdit windows")
+            .into_iter()
+            .find(|window| window.process_id == Some(pid))
+            .expect("expected a TextEdit window after launch")
+            .native_window_id
+    });
+    let trusted = is_process_trusted();
+    let result = adapter.focus_window(&FocusWindowRequest { native_window_id });
+    if trusted {
+        assert!(result.expect("focus TextEdit with Accessibility").focused);
+    } else {
+        let err = result.expect_err("focus must require Accessibility");
+        assert_eq!(err.code.as_str(), "FocusDenied");
+        assert_eq!(err.message, accessibility_denied_message());
     }
 
     let closed = adapter
@@ -145,33 +152,4 @@ fn native_manual_resolve_system_app() {
     assert_eq!(resolved.app_type, "native_app");
     assert_eq!(resolved.source, "manual");
     assert_eq!(resolved.platform, "macos");
-}
-
-#[test]
-fn native_focus_without_permission_is_denied() {
-    if !native_enabled() {
-        return;
-    }
-
-    let adapter = MacOsPlatformAdapter::new();
-    let windows = adapter
-        .list_windows(&ListWindowsRequest::default())
-        .expect("list windows");
-    let Some(target) = windows.into_iter().next() else {
-        return;
-    };
-
-    match adapter.focus_window(&FocusWindowRequest {
-        native_window_id: target.native_window_id,
-    }) {
-        Ok(focused) => assert!(focused.focused || focused.restored),
-        Err(err) => {
-            assert_eq!(err.code.as_str(), "FocusDenied");
-            assert!(
-                err.message.contains("辅助功能") || err.message.contains("系统设置"),
-                "{}",
-                err.message
-            );
-        }
-    }
 }
